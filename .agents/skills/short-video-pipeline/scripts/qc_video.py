@@ -175,6 +175,14 @@ MASKED_SENSITIVE_TOKEN_RE = re.compile(
     r"某(?:音|红书|频号|公号|信|手|站|宝|猫|多多|东|鱼|博|乎)|躺\*|稳\*不赔|短期暴\*|\*税不合规|违规补\*|侵\*品"
 )
 
+MANUAL_AI_TEXT_DECL_RE = re.compile(
+    r"(?:本视频|本条视频|该视频|本笔记|笔记|本片|画面|内容)(?:完全|部分|均)?(?:由|系|为)\s*AI\s*(?:生成|合成|辅助生成)"
+    r"|AI\s*生成(?:内容)?声明",
+    re.IGNORECASE,
+)
+
+DOUYIN_SELF_SLOGAN_TAGS = {"辰奕", "用ai重构经营", "让企业持续增长"}
+
 STYLE_ASL_THRESHOLDS = {
     "master": 7.5,  # G0 跨境AI十亿增长局 (S01 商业旗舰纪实)
     "v1": 3.5,      # G1 时奕聊AI经营 (S02 网感痛点快剪)
@@ -231,18 +239,57 @@ SLOT_ACCOUNT_MAP: dict[str, dict[str, str]] = {
     },
 }
 
-# Domestic short-video platform (Douyin / XHS / Shipinhao) policy & cross-platform sensitive lexicon:
+# Domestic short-video platform (Douyin / XHS / Shipinhao) 2026全模态 policy & cross-platform sensitive lexicon:
 # (category, compiled_regex, masked_replacement)
 PLATFORM_SENSITIVE_RULES: list[tuple[str, re.Pattern[str], str]] = [
-    # 1. Off-platform traffic diversion triggers (checked BEFORE standalone platform names so '加微信'/'微信号' match whole phrase)
+    # 0. Homophone / split-character / symbol-separated evasion variants (2026 OCR/multimodal anti-evasion hard block)
     (
-        "off_platform_lead",
+        "variant_evasion",
         re.compile(
-            r"加我?(?:微信|威信|薇信|微)|私信我|后台私信|扫(?:一扫)?二维码|二维码|(?:微信|威信|薇信)号|拉你进群|免费领(?:取)?资料|评论区扣\s*1"
+            r"效粿"
+            r"|最\s*[|/\\·.*\-_]+\s*(?:佳|强|好|牛|顶|高|低|优)"
+            r"|百\s*[%％/\\|·.*\-_]+\s*百"
+            r"|第\s*[|/\\·.*\-_]+\s*一"
+            r"|(?:微|威|薇)\s*[|/\\·.*\-_]+\s*(?:信|芯)"
         ),
         "**",
     ),
-    # 2. Cross-platform domestic social/e-commerce names
+    # 1. Off-platform traffic diversion & covert slang triggers (checked BEFORE standalone platform names)
+    (
+        "off_platform_lead",
+        re.compile(
+            r"加我?(?:微信|威信|薇信|微|薇)"
+            r"|(?<![A-Za-z0-9_])[Vv][.\-_/\s]?[Xx](?![A-Za-z0-9_])"
+            r"|\+\s*[Vv薇微](?![A-Za-z0-9_])"
+            r"|(?:添|私|搜|留|找我?)薇|薇(?:信|芯|号)"
+            r"|(?<![\u4e00-\u9fffA-Za-z0-9])薇(?![\u4e00-\u9fffA-Za-z0-9])"
+            r"|绿泡泡|地球号|橙色软件|小破站|同名可搜|(?:看|点)?主页有惊喜|完整版不在(?:本?平台|平台|这里)"
+            r"|私信我|后台私信|私信领(?:取)?|扫(?:一扫)?二维码|二维码|(?:微信|威信|薇信)号|拉你进群|免费领(?:取)?资料"
+        ),
+        "**",
+    ),
+    # 2. Manipulative & incentivized engagement bait (3-platform community covenant redline)
+    (
+        "engagement_bait",
+        re.compile(
+            r"评论区?扣\s*(?:1|666)"
+            r"|扣\s*1\s*领"
+            r"|(?<![不别勿禁])扣\s*666"
+            r"|求点赞收藏|不点赞就|转发三个群|不转不是|点赞领福利"
+        ),
+        "**",
+    ),
+    # 3. Hard-sell FOMO / urgency triggers forbidden in organic content
+    (
+        "hard_sell_fomo",
+        re.compile(
+            r"限时秒杀|秒杀(?:价|活动|链接)?|抢疯了|再不抢就没了|最后一天"
+            r"|只剩\s*(?:\d+|[一二三四五六七八九十百千万两几xX])+\s*(?:件|名|席|份|套|个名额)"
+            r"|限时免费领"
+        ),
+        "**",
+    ),
+    # 4. Cross-platform domestic social/e-commerce names
     ("cross_platform", re.compile(r"抖音"), "某音"),
     ("cross_platform", re.compile(r"小红书"), "某红书"),
     ("cross_platform", re.compile(r"视频号"), "某频号"),
@@ -257,21 +304,29 @@ PLATFORM_SENSITIVE_RULES: list[tuple[str, re.Pattern[str], str]] = [
     ("cross_platform", re.compile(r"闲鱼"), "某鱼"),
     ("cross_platform", re.compile(r"微博"), "某博"),
     ("cross_platform", re.compile(r"知乎"), "某乎"),
-    # 3. Ad-law extreme claims & guaranteed-profit triggers
+    # 5. Ad-law extreme claims, absolute guarantees & cross-domain high-risk promises
     ("ad_law_extreme", re.compile(r"躺赚"), "躺*"),
     ("ad_law_extreme", re.compile(r"稳赚不赔"), "稳*不赔"),
     ("ad_law_extreme", re.compile(r"一夜暴富"), "短期暴*"),
     ("ad_law_extreme", re.compile(r"日入过万"), "高额收益"),
     ("ad_law_extreme", re.compile(r"(?:行业|全网|全国|世界|全球|史上)第一"), "行业头部"),
-    ("ad_law_extreme", re.compile(r"最顶级|国家级|史上最强|吊打全网|零风险包赚|100%包赚|100%有效"), "高标准"),
-    # 4. Tax / gray-black-hat违规词
+    (
+        "ad_law_extreme",
+        re.compile(
+            r"最顶级|国家级|史上最强|吊打全网|零风险包赚|100%包赚|100%有效"
+            r"|零失败|永久不反弹|阶层跃升|改变命运|绝对安全|无法破解|保本(?:保息|收益|赚钱|稳赚)"
+            r"|(?<![确担医社环质维安低])保本(?![本分色质体钱季期次批地司组店号片条页周月年])"
+        ),
+        "高标准",
+    ),
+    # 6. Tax / gray-black-hat违规词
     ("gray_black_hat", re.compile(r"逃税|偷税|漏税|偷逃税"), "*税不合规"),
     ("gray_black_hat", re.compile(r"洗钱|地下钱庄"), "资金违规"),
     ("gray_black_hat", re.compile(r"灰色清关"), "灰清"),
     ("gray_black_hat", re.compile(r"刷单|刷好评|买水军"), "违规补*"),
     ("gray_black_hat", re.compile(r"假货|仿牌|高仿|盗版"), "侵*品"),
     ("gray_black_hat", re.compile(r"割韭菜"), "割**"),
-    # 5. Platform high-risk trigger words
+    # 7. Platform high-risk trigger words
     ("platform_risk", re.compile(r"杀猪盘|电信诈骗|诈骗|传销|网赌|赌博"), "违规局"),
     ("platform_risk", re.compile(r"等死|找死|死路|逼死|卷死|搞死|弄死|猝死|自杀"), "出局"),
     ("platform_risk", re.compile(r"破产跑路|倒闭潮|裁员潮|暴雷跑路"), "经营出清"),
@@ -383,7 +438,7 @@ def ffprobe_json(path: Path) -> dict[str, Any]:
             "-show_entries",
             "format=duration,size,format_name,bit_rate:format_tags=comment",
             "-show_entries",
-            "stream=codec_type,codec_name,width,height,r_frame_rate,sample_rate,channels",
+            "stream=codec_type,codec_name,width,height,r_frame_rate,sample_rate,channels,bit_rate",
             "-of",
             "json",
             str(path),
@@ -6295,7 +6350,16 @@ def audit_publish_json(
     data = json.loads(pub_path.read_text(encoding="utf-8"))
     archetype = _infer_content_archetype(pub_path, data)
     platforms = data.get("platforms", {})
-    checked: dict[str, Any] = {"content_archetype": archetype}
+    brand_slogan_applied = bool(data.get("brand_slogan_applied"))
+    is_v2026_schema = bool(data.get("upload_notes")) or any(
+        isinstance(c, dict) and ("native_declaration" in c or "pinned_comment" in c or "chapters" in c)
+        for c in platforms.values()
+    )
+    checked: dict[str, Any] = {
+        "content_archetype": archetype,
+        "schema_v2026": is_v2026_schema,
+        "brand_slogan_applied": brand_slogan_applied,
+    }
 
     expected_meta = SLOT_ACCOUNT_MAP.get(style_slot)
     other_ips = (
@@ -6319,6 +6383,12 @@ def audit_publish_json(
         desc = str(cfg.get("desc", "") or "")
         title = str(cfg.get("title", "") or "")
         short_title = str(cfg.get("short_title", "") or "")
+        pinned_comment = str(cfg.get("pinned_comment", "") or "")
+        native_decl = str(cfg.get("native_declaration", "") or "")
+        chapters = cfg.get("chapters") if isinstance(cfg.get("chapters"), list) else []
+        chapters_txt = " ".join(
+            str(ch.get("title", "") if isinstance(ch, dict) else ch) for ch in chapters
+        )
         cover_title = cfg.get("cover_title", "")
         if isinstance(cover_title, list):
             cover_title_str = " ".join(str(x) for x in cover_title)
@@ -6326,8 +6396,11 @@ def audit_publish_json(
             cover_title_str = str(cover_title or "")
         topics = str(cfg.get("topics", "") or "")
         topics_disp = str(cfg.get("topics_display", "") or "")
+        topic_list = [t.strip().lstrip("#") for t in topics.split(",") if t.strip()]
+        if not topic_list and topics_disp:
+            topic_list = [t.strip().lstrip("#") for t in topics_disp.split() if t.strip().startswith("#")]
 
-        all_copy = f"{title} {short_title} {cover_title_str} {desc}"
+        all_copy = f"{title} {short_title} {cover_title_str} {desc} {pinned_comment} {chapters_txt}"
         for wrong_ip in other_ips:
             if wrong_ip in all_copy or wrong_ip in topics or wrong_ip in topics_disp:
                 hard_failures.append(
@@ -6336,8 +6409,13 @@ def audit_publish_json(
         pol_copy_hits = find_policy_sensitive_hits(f"{all_copy} {topics} {topics_disp}")
         if pol_copy_hits:
             hard_failures.append(
-                f"publish.json [{plat}] 文案或话题标签含平台违规/跨站敏感词: {', '.join(dict.fromkeys(x['raw_word'] for x in pol_copy_hits))}"
+                f"publish.json [{plat}] 文案/首评/话题含 2026 平台违规/绕审变体/诱导/跨站敏感词: {', '.join(dict.fromkeys(x['raw_word'] for x in pol_copy_hits))}"
             )
+        if MANUAL_AI_TEXT_DECL_RE.search(f"{title} {desc}"):
+            hard_failures.append(
+                f"publish.json [{plat}] 严禁在标题或正文手打“AI生成”声明（须改用发布页原生开关并在 `native_declaration` 标明）"
+            )
+
         hits: list[str] = []
         for pat in DESC_SECONDS_PATTERNS:
             for m in pat.finditer(desc):
@@ -6360,6 +6438,14 @@ def audit_publish_json(
                 f"publish.json [{plat}] 含生造双关歧义词: {', '.join(dict.fromkeys(amb_hits))}"
             )
 
+        combined_len = len(desc) + (1 + len(topics_disp) if topics_disp else 0)
+        # Chenyi brand slogan rule: required ONLY on xhs & shipinhao when brand_slogan_applied=True; NOT forced on douyin!
+        if brand_slogan_applied and plat in ("xhs", "shipinhao"):
+            if "用AI重构经营，让企业持续增长" not in desc:
+                hard_failures.append(
+                    f"publish.json [{plat}] 开启了 `brand_slogan_applied=true`，但 `desc` 漏写品牌主张原句「用AI重构经营，让企业持续增长」"
+                )
+
         if plat == "shipinhao":
             if not (6 <= len(title) <= 16):
                 hard_failures.append(
@@ -6369,18 +6455,70 @@ def audit_publish_json(
                 hard_failures.append(
                     f"publish.json [shipinhao] 短标题含空格或禁用符号:「{title}」"
                 )
+            if combined_len > 1000:
+                hard_failures.append(
+                    f"publish.json [shipinhao] 正文+话题总长={combined_len} 超过 1000 字硬上限"
+                )
+            if len(topic_list) > 8:
+                hard_failures.append(
+                    f"publish.json [shipinhao] 话题数={len(topic_list)} 超过 8 个上限（建议精炼 1-3 个）"
+                )
+            elif is_v2026_schema and len(topic_list) > 3:
+                warnings.append(
+                    f"publish.json [shipinhao] 话题数={len(topic_list)} 偏多，2026 规范建议精炼为 1-3 个高相关行业/场景词"
+                )
         elif plat == "xhs":
             if len(title) > 20:
                 hard_failures.append(f"publish.json [xhs] 标题长度={len(title)} 超过 20 字硬上限")
             elif len(title) > 18:
                 warnings.append(f"publish.json [xhs] 标题长度={len(title)} 超过 18 字保守建议")
+            if "#" in title or "\n" in title or "\r" in title:
+                hard_failures.append(f"publish.json [xhs] 标题不得包含 `#` 或换行符:「{title}」")
+            if len(topic_list) > 10:
+                hard_failures.append(
+                    f"publish.json [xhs] 话题数={len(topic_list)} 超过 10 个硬上限（小红书超 10 个直接触发限流）"
+                )
+            if combined_len > 1000:
+                hard_failures.append(
+                    f"publish.json [xhs] 正文+话题总长={combined_len} 超过 1000 字硬上限"
+                )
+            if is_v2026_schema and len(desc.strip()) < 260:
+                warnings.append(
+                    f"publish.json [xhs] 正文长度={len(desc.strip())} 字偏短，建议按 400-800 字五段式搜索友好 CQS 结构撰写"
+                )
         elif plat == "douyin":
             if len(title) > 30:
                 hard_failures.append(f"publish.json [douyin] 标题长度={len(title)} 超过 30 字硬上限")
-            topic_list = [t.strip() for t in topics.split(",") if t.strip()]
+            if "\n" in title or "\r" in title:
+                hard_failures.append(f"publish.json [douyin] 标题不得包含换行符:「{title}」")
             if len(topic_list) > 5:
                 hard_failures.append(f"publish.json [douyin] 话题数={len(topic_list)} 超过 5 个硬上限")
-        checked[plat] = {"title_len": len(title), "desc_len": len(desc), "seconds_hits": hits}
+            if combined_len > 2000:
+                hard_failures.append(
+                    f"publish.json [douyin] 正文+话题总长={combined_len} 超过 2000 字硬上限"
+                )
+            if is_v2026_schema:
+                desc_clean = desc.strip()
+                desc_lines = [ln.strip() for ln in desc_clean.splitlines() if ln.strip()]
+                if len(desc_clean) > 95 or len(desc_lines) > 3:
+                    hard_failures.append(
+                        f"publish.json [douyin] 正文描述过长({len(desc_clean)}字/{len(desc_lines)}行)：抖音须采用 30-65 字(<=95字/最多2-3行)「2行留白钩子法」防糊满下半屏，且不硬塞企业口号"
+                    )
+                coined_dy = [t for t in topic_list if t.lower() in DOUYIN_SELF_SLOGAN_TAGS]
+                if coined_dy:
+                    hard_failures.append(
+                        f"publish.json [douyin] 话题严禁用无搜索量自造词占槽位({', '.join(coined_dy)})，5个槽位须100%留给抖音指数高搜词"
+                    )
+        checked[plat] = {
+            "title_len": len(title),
+            "desc_len": len(desc),
+            "topic_count": len(topic_list),
+            "combined_len": combined_len,
+            "has_native_declaration": bool(native_decl),
+            "has_pinned_comment": bool(pinned_comment),
+            "chapters_count": len(chapters),
+            "seconds_hits": hits,
+        }
     return checked
 
 
@@ -7619,6 +7757,16 @@ def cmd_audit_render(args: argparse.Namespace) -> int:
     duration = float(fmt.get("duration", 0) or 0)
     size_bytes = int(fmt.get("size", 0) or 0)
 
+    media_checks: dict[str, Any] = {
+        "recommended_video_bitrate_mbps": "8.0-10.0",
+        "video_codec": None,
+        "video_bitrate_mbps": None,
+        "audio_codec": None,
+        "audio_sample_rate_hz": None,
+        "audio_bitrate_kbps": None,
+        "first_frame_y_mean": None,
+        "first_frame_passed": True,
+    }
     if not v_stream or not a_stream:
         hard_failures.append("成片缺少视频流或音频流")
     else:
@@ -7627,6 +7775,78 @@ def cmd_audit_render(args: argparse.Namespace) -> int:
             hard_failures.append(
                 f"成片分辨率为 {w}x{h}，本工作区统一只制作竖版 1080x1920(9:16)，不制作横版视频"
             )
+        v_codec = str(v_stream.get("codec_name") or "").lower()
+        v_br = int(v_stream.get("bit_rate") or fmt.get("bit_rate") or 0)
+        v_br_mbps = round(v_br / 1e6, 2) if v_br > 0 else None
+        a_codec = str(a_stream.get("codec_name") or "").lower()
+        a_sr = int(a_stream.get("sample_rate") or 0)
+        a_br = int(a_stream.get("bit_rate") or 0)
+        a_br_kbps = round(a_br / 1000.0, 1) if a_br > 0 else None
+        media_checks.update(
+            {
+                "video_codec": v_codec,
+                "video_bitrate_mbps": v_br_mbps,
+                "audio_codec": a_codec,
+                "audio_sample_rate_hz": a_sr,
+                "audio_bitrate_kbps": a_br_kbps,
+            }
+        )
+        if a_codec != "aac":
+            hard_failures.append(
+                f"音轨编码违规：实测 `{a_codec}`，三平台规范强制要求 `AAC` 音频编码"
+            )
+        if a_sr and a_sr != 48000:
+            hard_failures.append(
+                f"音频采样率违规：实测 `{a_sr} Hz`，三平台规范强制要求 `48000 Hz`"
+            )
+        if a_br_kbps is not None and a_br_kbps < 120.0:
+            hard_failures.append(
+                f"音频码率过低：实测 `{a_br_kbps} kbps`(< 128 kbps 标准，推荐 192 kbps)"
+            )
+        if v_br_mbps is not None:
+            if v_br_mbps < 0.8:
+                hard_failures.append(f"视频码率异常偏低({v_br_mbps} Mbps < 0.8 Mbps)，画质严重受损")
+            elif v_br_mbps > 20.0:
+                warnings.append(
+                    f"视频码率偏高({v_br_mbps} Mbps > 20 Mbps)，建议控制在 8-10 Mbps 黄金甜点区间以免触发平台服务端暴力二次压缩锯齿"
+                )
+        # First-frame (t=0.00..0.15s) non-dead-black / non-dead-white check
+        ff_ss = "0.05" if duration >= 0.2 else "0.00"
+        ff_proc = run_cmd_bytes(
+            [
+                "ffmpeg",
+                "-nostdin",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-ss",
+                ff_ss,
+                "-i",
+                str(video),
+                "-vframes",
+                "1",
+                "-vf",
+                "scale=180:320,format=gray",
+                "-f",
+                "rawvideo",
+                "-",
+            ]
+        )
+        if ff_proc.returncode == 0 and len(ff_proc.stdout) >= 180 * 320:
+            ff_buf = ff_proc.stdout[: 180 * 320]
+            ff_mean = round(sum(ff_buf) / len(ff_buf), 2)
+            ff_min, ff_max = min(ff_buf), max(ff_buf)
+            media_checks["first_frame_y_mean"] = ff_mean
+            if ff_mean < 4.5 and ff_max < 25:
+                media_checks["first_frame_passed"] = False
+                hard_failures.append(
+                    f"片头第 0.00-0.15s 首帧死黑屏(y_mean={ff_mean}, y_max={ff_max})，违反第 1 帧直出有效画面、零黑屏/零慢淡入铁律"
+                )
+            elif ff_mean > 248.0 and (ff_max - ff_min) < 10:
+                media_checks["first_frame_passed"] = False
+                hard_failures.append(
+                    f"片头第 0.00-0.15s 首帧死白屏(y_mean={ff_mean})，违反第 1 帧直出有效画面铁律"
+                )
 
     film_dir = Path(args.film_dir) if args.film_dir else None
     style_slot = detect_style_slot(video, film_dir, args.style)
@@ -7761,6 +7981,7 @@ def cmd_audit_render(args: argparse.Namespace) -> int:
         "duration_sec": round(duration, 3),
         "size_bytes": size_bytes,
         "resolution": f"{v_stream.get('width')}x{v_stream.get('height')}" if v_stream else None,
+        "media_checks": media_checks,
         "audio_full": full_audio,
         "audio_tail_0_35s": tail_audio,
         "safezone_overlays": overlays,
@@ -8098,6 +8319,7 @@ def cmd_audit_matrix(args: argparse.Namespace) -> int:
     any_covers_present = any((sdir / "covers").is_dir() and list((sdir / "covers").glob("*.png")) for _, sdir in slot_dirs)
     cover_dhashes_by_plat: dict[str, list[tuple[str, int]]] = {}
     seen_titles_by_plat: dict[str, dict[str, str]] = {}
+    desc_bigrams_by_plat: dict[str, list[tuple[str, set[str]]]] = {}
     matrix_face_rows: list[Any] = []
 
     ext_matrix_out_dir: Path | None = None
@@ -8160,8 +8382,27 @@ def cmd_audit_matrix(args: argparse.Namespace) -> int:
                             )
                         else:
                             seen_titles_by_plat[plat][t_str] = sname
+                    d_norm = re.sub(
+                        r"[\s\W_]+",
+                        "",
+                        str(pcfg.get("desc") or "").replace("用AI重构经营，让企业持续增长", ""),
+                    )
+                    if len(d_norm) >= 12:
+                        bgs = {d_norm[k : k + 2] for k in range(len(d_norm) - 1)}
+                        desc_bigrams_by_plat.setdefault(plat, []).append((sname, bgs))
             except Exception as exc:
                 hard_failures.append(f"publish.json 读取/校验失败 `{rel_path(pub_p)}`: {exc}")
+
+    for plat, bg_list in desc_bigrams_by_plat.items():
+        for i in range(len(bg_list)):
+            for j in range(i + 1, len(bg_list)):
+                s1, g1 = bg_list[i]
+                s2, g2 = bg_list[j]
+                jac = len(g1 & g2) / max(1, len(g1 | g2))
+                if jac > 0.40:
+                    hard_failures.append(
+                        f"跨 5 片正文洗稿克隆 [{plat}]：`{s1}` 与 `{s2}` 正文双字重合率达 {jac:.0%}(重写差异度 {1.0 - jac:.0%} < 60% 硬红线)"
+                    )
 
     for plat, sh_list in cover_dhashes_by_plat.items():
         for i in range(len(sh_list)):
