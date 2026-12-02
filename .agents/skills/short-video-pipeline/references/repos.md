@@ -80,6 +80,7 @@
    - 直接读取路径：`.agents/skills/@user_2a9d366c/wechat/SKILL.md`（按需加载 `references/recipes/_index.md`、`mp.md`、`channels.md`、`search.md`）
    - 适用阶段：微信搜一搜（公众号文章 + 视频号视频）检索、公众号深度文章正文/配图与精选留言核查、视频号对标视频与评论调研。
 - **本工作区补充约束**：
+  - **Skill 调用铁律（零臆造红线）**：必须严格依照对应 Skill 文档（`SKILL.md`、`references/*.md`、`references/endpoints_whitelist.yaml` 及 `references/param-mappings.md`）中标注的接口地址、HTTP 方法与传参规则执行调用动作，**严禁自主发挥、猜测或臆想任何路径段、参数名、枚举值或传参位置（query vs body）**；所有调用行为以 Skill 官方声明内容为唯一标准，任何偏离既定规则的操作均视为违规。
   - 鉴权环境变量 `MAXHUB_API_KEY` 统一存放在工作区内 `.local/maxhub/api_key`（由 `env.sh` 自动注入 `MAXHUB_API_KEY` 与 `maxhub_auth_header`），**不写 `~/.openclaw/openclaw.json`**，严禁打印或外传密钥。
   - 这三个技能均为纯只读公开数据查询接口（请求发往 `https://www.aconfig.cn`），无登录/发布能力；前置调研产出的选题事实或候选原件一旦交接进入后段做片，100% 服从 `short-video-pipeline` 既有规范与 `qc_video.py` 门禁。
 
