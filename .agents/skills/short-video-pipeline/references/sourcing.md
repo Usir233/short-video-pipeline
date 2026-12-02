@@ -64,6 +64,15 @@ python3 .agents/skills/short-video-pipeline/scripts/fetch_trends.py --mode searc
 
 脚本会把完整 JSON 存为 `runs/<目录>/topic/hotlist-<mode>.json`，并在终端打印紧凑摘要（含跨平台重合话题提示）。
 
+### 2.1 对标爆款「找—筛—拆」4 维筛选硬标准与评论区盲区超越法
+
+当选题结合行业对标参考或执行入口 C（复刻拆解）/ 附加「参考爆款」时，严禁盲抄百万大 V 靠粉丝基数堆出的老梗，必须按以下 **4 维硬标准**（满足 `≥ 3` 项方可立项）筛选并做增量重构：
+
+1. **时效新鲜度（`7–30` 天内）**：优先锁定近 `7–30` 天内发布且同赛道正在起量的新近爆款，剔除半年至一年前观众已审美疲劳的陈旧套路。
+2. **低粉爆款比与高留存赞藏比**：单条赞藏数据 `≥` 该账号日常均值的 **`5` 倍**（或 `500–5,000` 粉小号跑出千赞级黑马，证明选题切口与叙事结构本身强、不依赖大 V 粉丝惯性）；知识/干货向选题优先挑 **`收藏 ÷ 点赞 ≥ 0.8`** 的高复访长尾母题。
+3. **评论区高商业意向度**：评论区前排高频出现“求表格 / 怎么算 / 某某类目适用吗 / 这个环节怎么落地”等真实业务追问，果断剔除纯看热闹、纯情绪宣泄的泛娱乐水贴。
+4. **评论区盲区降维超越法（拆而不抄）**：拆解参考片时只保留其前 3 秒钩子机制、情绪切口与镜头变奏密度，**重点抓取原贴评论区最高赞却未被原作者讲透的追问盲区**，用我方真实业务案例、白板算账或实测数据做核心增量解答，严禁近义词改写洗稿。
+
 ---
 
 ## 三、素材寻源决策树（按 5 类镜头分流）
@@ -72,7 +81,7 @@ python3 .agents/skills/short-video-pipeline/scripts/fetch_trends.py --mode searc
 
 | 镜头类型 | 最优通道（按顺序） | 执行命令 / 工具 |
 |---|---|---|
-| **A. 音乐、音效、已有自存素材** | 1. OpenFilm 本地复用库 `my-media`<br>2. OpenFilm 免费曲库/音效库（0.5.0 起含自带包与社区包，多数 CC0；要求署名的条目 `--take` 时写入 `film/CREDITS.md`，须保留并同步登记进 `credits.json`；严肃商业/电影风 `S01/S03/S04/S05/S06/S07` 禁用彩色扁平卡通贴纸与 `ui-pop/bell` 轻浮音，入库后必跑 `qc_video.py normalize-sfx` 清洗 `<-50 LUFS` 坏件并归一化至 `-3 dBTP`）<br>3. Openverse Audio（免 Key 备用） | `openfilm get my-media --prompt "..."`<br>`openfilm get music-search` / `sfx-search --prompt "..." --take <id>`<br>`"$SVP_PYTHON" "$SVP_ROOT/.agents/skills/short-video-pipeline/scripts/qc_video.py" normalize-sfx film/assets` |
+| **A. 音乐、音效、已有自存素材** | 1. OpenFilm 本地复用库 `my-media`<br>2. OpenFilm 免费曲库/音效库（0.5.0 起含自带包与社区包，多数 CC0；要求署名的条目 `--take` 时写入 `film/CREDITS.md`，须保留并同步登记进 `credits.json`；**跨平台商用音乐版权铁律：各社媒 App 内置普通热门歌曲仅限其站内个人非商用，商业/企业经营内容严禁扒取任一平台站内流行音乐跨平台混发，且变速/变调无法规避指纹检测，全程仅用 CC0 或具备全平台商用授权的自有曲库**；严肃商业/电影风 `S01/S03/S04/S05/S06/S07` 禁用彩色扁平卡通贴纸与 `ui-pop/bell` 轻浮音，入库后必跑 `qc_video.py normalize-sfx` 清洗 `<-50 LUFS` 坏件并归一化至 `-3 dBTP`）<br>3. Openverse Audio（免 Key 备用） | `openfilm get my-media --prompt "..."`<br>`openfilm get music-search` / `sfx-search --prompt "..." --take <id>`<br>`"$SVP_PYTHON" "$SVP_ROOT/.agents/skills/short-video-pipeline/scripts/qc_video.py" normalize-sfx film/assets` |
 | **B. 数据对比、成本挤压、周期曲线、金句标题、因果推演** | 直接采用 [editing-vfx.md](editing-vfx.md) 的 **无外框高级视觉模组（`KT1–KT8` 动态排印 + `DV1–DV8` 物理挤压/地平线趋势面/手绘划除）**——**严禁画大圆角框套小框、无数值伪进度条或山寨 App UI 多边形** | 在 `film/scenes/` 按 `storyboard.json` 指定的 `KT/DV` 代号编写 `1080×1920` 无容器化页面 |
 | **C. 科技巨头发布新闻 / 产品报道 / 政策原文 / 真实界面** | 1. 找一手官方新闻稿/博客链接（`fetch_trends.py --mode search` 或 RSS 原文链接）<br>2. **抽官方高清无水印配图 + 截取干净官网/文件首屏**，入片挂 `PF6` 3D 透视聚光放大（严禁用代码手画假网页框代替真截图！）<br>3. **搜并截取官方发布会/Demo 3–6 秒单一连续短片段** | 抽图与截图：`"$SVP_PYTHON" .agents/.../fetch_asset.py news-page --url "<官方URL>" --out materials --screenshot`<br>搜官方视频：`fetch_asset.py video-search --query "Apple keynote official"`<br>精准切片：`fetch_asset.py video-clip --url "<URL>" --start 00:10 --end 00:16 --mute --out materials/demo.mp4` |
 | **D. 通用实拍动态 B-roll / 行业作业实景 / 情绪空镜** | 1. 查 `openfilm get my-media`（但**严禁跨片改文件名重复使用同一视频，严禁拿欧美地标冒充本土城市**）<br>2. **候选暂存多选一（严禁盲拿 API 第 1 条直塞 `film/assets/`！）**：走本地已接入的 Pixabay 搜 **具象动作词**（如 `"automated warehouse forklift"` 而非宽泛 `"business"`），用 `fetch_asset.py stock --kind video --download 3 --out materials` 先下载 `2–4` 条候选并自动生成 `candidate-sheet-*.jpg`（若用 `openfilm get video-search --orientation portrait --take` 拉取候选，须紧接跑 `fetch_asset.py inspect-candidates` 看图验片，不符立即从 `film/assets/` 删除重挑）<br>3. **亲自看图过「六维制作要求核验」+ 按需 `stabilize-broll` → `register` 实名签收**：逐项核验**台词语义咬合、地域零穿帮/零硬字幕、竖屏构图避让字幕、影调契合剪辑风格、技术清晰稳像（`YAVG≥18`、`scdet<16`、`hf_jerk≤2.40px` 且往复反向率 `≤2.50/s`）**，仅对达标素材跑 `fetch_asset.py register --shot <镜号> --fit-reason "<具体实看说明>"` 签收入 `film/assets/credits.json` | 1. 候选暂存与自动拼图：<br>`"$SVP_PYTHON" .agents/.../fetch_asset.py stock --query "warehouse forklift sorting" --kind video --download 3 --out materials`<br>2. （若用 `openfilm get --take`）补做检视拼图：<br>`"$SVP_PYTHON" .agents/.../fetch_asset.py inspect-candidates --dir film/assets --out materials/candidate-sheet.jpg`<br>3. 轻微晃动稳像：<br>`"$SVP_PYTHON" .agents/.../qc_video.py stabilize-broll --in materials/raw.mp4 --out materials/broll-stab.mp4` |
@@ -122,7 +131,8 @@ python3 .agents/skills/short-video-pipeline/scripts/fetch_trends.py --mode searc
    - 中文科技媒体的二次转载图常带站点水印（如右下角角标）且会被压小。**中文报道只用来发现线索，抓官图和截图必须溯源到海外/大厂官方原博或 Newsroom**（如 `techcommunity.microsoft.com`、`openai.com`、`apple.com/newsroom`）拿无水印高清原图，且下载后必须逐张看图确认无水印再入 `film/assets/`。
    - 优先使用**官方新闻室（Newsroom / Press Kit / 官方博客 / 官方频道发布会）**的原图、官网干净截图和 ≤6 秒的官方 Demo 短切片，并在画面 `540px` 中轴居中微标（`left: 0; width: 100%; justify-content: center; text-align: center`，严禁贴在画面角落）或文案说明中清晰标注出处（如“来源：Microsoft USB Blog”）。
    - 新闻中的参数对比、跑分数据优先抽取事实后用 **B 类代码画面**重绘，避免模糊截图。
-2. **严禁越界**：
+2. **严禁越界与跨平台商用配乐版权死线**：
+   - **商业内容配乐版权死线**：抖音、小红书、视频号 App 内置的普通热门流行曲库授权范围仅限各自站内个人非商业分享；**企业/商业经营内容严禁扒取任一平台站内流行音乐跨平台混发**（极易触发侵权强制静音、下架或版权索赔，且变速/变调/升降 Key 早已无法规避音频指纹检测），本工作区全程严格仅用 `CC0` 免版权曲库或已取得全平台商用授权的正版音乐。
    - 严禁把别人的二次创作短视频成片、搬运片段、带平台/图库水印的图或视频当素材（CreatorHub 下载的参考视频只进 `ref/`）。
    - 严禁伪造新闻画面、伪造聊天/新闻截图、生成真实人物肖像或伪造品牌 Logo。
    - 所有素材原件、截图、切片均留在 `runs/<目录>/materials/` 与 OpenFilm 区，不向工作区外写任何文件。
