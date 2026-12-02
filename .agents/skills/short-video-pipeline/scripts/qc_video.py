@@ -25,13 +25,14 @@ Subcommands:
                   - B-roll 5-point gates (YAVG < 18 dark leader, internal scdet >= 16,
                     64-bit center-crop dHash deduplication, aspect-ratio crop distortion,
                     vidstab high-frequency shake/jitter & double-motion scale clash)
-                 - Boxless visual & optical gates (--of-lut presence, --of-cutout width
-                   & homologous blurred video bed, nested dashboard panel ban, >=4 SVG
-                   rect ban, fake progress bar without numbers, >1.0s blank skeleton wait,
-                   subtitle echo banner ban, space-between missing-child hole, PiP face
-                   framing, behind-person text occlusion, sticker head/style bans)
-                 - Zero-pill subtitle gates (SUB1-SUB6 no .pill background box, >=40px,
-                   <=15 net chars, no mid-cue comma, no punctuation in highlight, <=50% hl)
+                  - Boxless visual & 540px symmetric centering gates (--of-lut presence,
+                    --of-cutout width & homologous blurred video bed, container |cx-540|<=6px
+                    & |left-right|<=6px, parent-relative nested child centering, auto-width
+                    left-anchor ban, lower-half bilateral >=135px margins, speaker steady-state
+                    492..588px, speaker-pip <=8px, rendered MP4 3D FaceMesh brow_cx 50%+-4.8%,
+                    1fps X-axis pixel symmetry scan, sticker bilateral 135..945px bounds)
+                  - Zero-pill subtitle gates (SUB1-SUB6 no .pill background box, .wrap <=4px,
+                    zero .bar/border-left, zero bare trailing punctuation, >=40px, <=15 net chars)
                  - Dual-track cover gates (contact-sheet.jpg, >=100/104px giant titles,
                    no >=3 small tag pills, no bare cutout on light bg, no coined phrases)
                  - Honest content_archetype copywriting & platform form gates
@@ -1654,14 +1655,42 @@ def parse_clips_in_section(section_html: str) -> list[dict[str, Any]]:
         end_val = round(at_val + dur, 3) if dur is not None else None
         fade_in = 0.0
         fade_out = 0.0
+        ovr_max_scale = 1.0
+        ovr_tx_px = 0.0
         if ovr_m:
             try:
                 ovr_data = json.loads(ovr_m.group(2))
                 ovr_items = ovr_data if isinstance(ovr_data, list) else [ovr_data]
                 for ov_it in ovr_items:
-                    if isinstance(ov_it, dict) and isinstance(ov_it.get("fade"), list) and len(ov_it["fade"]) >= 2:
+                    if not isinstance(ov_it, dict):
+                        continue
+                    if isinstance(ov_it.get("fade"), list) and len(ov_it["fade"]) >= 2:
                         fade_in = max(fade_in, float(ov_it["fade"][0] or 0.0))
                         fade_out = max(fade_out, float(ov_it["fade"][1] or 0.0))
+                    for sc_k in ("scale", "zoom"):
+                        sv = ov_it.get(sc_k)
+                        if isinstance(sv, (int, float)):
+                            ovr_max_scale = max(ovr_max_scale, float(sv), key=lambda v: abs(v - 1.0))
+                        elif isinstance(sv, list):
+                            for elem in sv:
+                                if isinstance(elem, (int, float)):
+                                    ovr_max_scale = max(ovr_max_scale, float(elem), key=lambda v: abs(v - 1.0))
+                    for tx_k in ("x", "translateX", "tx"):
+                        tv = ov_it.get(tx_k)
+                        if isinstance(tv, (int, float)) and abs(float(tv)) > abs(ovr_tx_px):
+                            ovr_tx_px = float(tv)
+                        elif isinstance(tv, list):
+                            for elem in tv:
+                                if isinstance(elem, (int, float)) and abs(float(elem)) > abs(ovr_tx_px):
+                                    ovr_tx_px = float(elem)
+                    tr_s = ov_it.get("transform") or ov_it.get("translate")
+                    if isinstance(tr_s, str):
+                        m_sc = re.search(r"scale\(\s*(\d+(?:\.\d+)?)", tr_s, flags=re.I)
+                        if m_sc:
+                            ovr_max_scale = max(ovr_max_scale, float(m_sc.group(1)), key=lambda v: abs(v - 1.0))
+                        m_tx = re.search(r"(-?\d+(?:\.\d+)?)px", tr_s, flags=re.I)
+                        if m_tx and abs(float(m_tx.group(1))) > abs(ovr_tx_px):
+                            ovr_tx_px = float(m_tx.group(1))
             except Exception:
                 pass
         anim_name = None
@@ -1683,6 +1712,8 @@ def parse_clips_in_section(section_html: str) -> list[dict[str, Any]]:
                 "end": end_val,
                 "fade_in": fade_in,
                 "fade_out": fade_out,
+                "ovr_max_scale": ovr_max_scale,
+                "ovr_tx_px": ovr_tx_px,
                 "anim": anim_name,
                 "style": style_m.group(1) if style_m else "",
             }
@@ -1691,10 +1722,98 @@ def parse_clips_in_section(section_html: str) -> list[dict[str, Any]]:
 
 
 def parse_css_px(style: str, prop: str, default: float | None = None) -> float | None:
-    m = re.search(
-        rf"(?:^|[;\s]){re.escape(prop)}\s*:\s*(-?\d+(?:\.\d+)?)px", style, flags=re.IGNORECASE
+    matches = re.findall(
+        rf"(?:^|[;\s{{]){re.escape(prop)}\s*:\s*(?:(-?\d+(?:\.\d+)?)px|(0(?:\.0+)?)(?=\s*(?:;|!|\}}|$)))",
+        style,
+        flags=re.IGNORECASE,
     )
-    return float(m.group(1)) if m else default
+    if not matches:
+        return default
+    px_v, zero_v = matches[-1]
+    return float(px_v if px_v != "" else zero_v)
+
+
+def _parse_css_len_tok_px(tok: str, ref: float = 1080.0) -> float | None:
+    t = tok.strip()
+    m_px = re.match(r"^(-?\d+(?:\.\d+)?)px$", t, flags=re.IGNORECASE)
+    if m_px:
+        return float(m_px.group(1))
+    m_pct = re.match(r"^(-?\d+(?:\.\d+)?)%$", t)
+    if m_pct:
+        return ref * float(m_pct.group(1)) / 100.0
+    if t in {"0", "0.0", "-0", "+0"}:
+        return 0.0
+    return None
+
+
+def parse_css_padding_lr(style: str, ref_w: float = 1080.0) -> tuple[float, float] | None:
+    pl: float | None = None
+    pr: float | None = None
+    for pm in re.finditer(r"(?:^|[;\s{])padding\s*:\s*([^;!}]+)", style, flags=re.IGNORECASE):
+        toks = [x for x in pm.group(1).strip().split() if x]
+        if not (1 <= len(toks) <= 4):
+            continue
+        vals = [_parse_css_len_tok_px(x, ref_w) for x in toks]
+        if any(v is None for v in vals):
+            continue
+        fvals = [float(v) for v in vals if v is not None]
+        if len(fvals) == 1:
+            pl, pr = fvals[0], fvals[0]
+        elif len(fvals) in (2, 3):
+            pl, pr = fvals[1], fvals[1]
+        else:
+            pl, pr = fvals[3], fvals[1]
+    for pim in re.finditer(r"(?:^|[;\s{])padding-inline\s*:\s*([^;!}]+)", style, flags=re.IGNORECASE):
+        toks = [x for x in pim.group(1).strip().split() if x]
+        if len(toks) == 1:
+            v0 = _parse_css_len_tok_px(toks[0], ref_w)
+            if v0 is not None:
+                pl, pr = v0, v0
+        elif len(toks) == 2:
+            v0 = _parse_css_len_tok_px(toks[0], ref_w)
+            v1 = _parse_css_len_tok_px(toks[1], ref_w)
+            if v0 is not None and v1 is not None:
+                pl, pr = v0, v1
+    pl_exp = parse_css_px(style, "padding-left")
+    pr_exp = parse_css_px(style, "padding-right")
+    if pl_exp is not None:
+        pl = pl_exp
+        if pr is None:
+            pr = 0.0
+    if pr_exp is not None:
+        pr = pr_exp
+        if pl is None:
+            pl = 0.0
+    if pl is None or pr is None:
+        return None
+    return (pl, pr)
+
+
+def resolve_max_tx_in_css(
+    merged_css: str,
+    keyframes_map: dict[str, str],
+    box_w: float = 1080.0,
+    ovr_tx_px: float = 0.0,
+) -> float:
+    tx_cands: list[float] = [0.0, ovr_tx_px]
+
+    def _scan_tx(blob: str) -> None:
+        for m in re.finditer(r"translateX\(\s*(-?\d+(?:\.\d+)?)(px|%)\s*\)", blob, flags=re.I):
+            val = float(m.group(1))
+            tx_cands.append(val if m.group(2).lower() == "px" else box_w * val / 100.0)
+        for m in re.finditer(r"translate(?:3d)?\(\s*(-?\d+(?:\.\d+)?)(px|%)\s*,", blob, flags=re.I):
+            val = float(m.group(1))
+            tx_cands.append(val if m.group(2).lower() == "px" else box_w * val / 100.0)
+        for m in re.finditer(r"(?:^|[;\s{])translate\s*:\s*(-?\d+(?:\.\d+)?)(px|%)", blob, flags=re.I):
+            val = float(m.group(1))
+            tx_cands.append(val if m.group(2).lower() == "px" else box_w * val / 100.0)
+
+    _scan_tx(merged_css)
+    for am in re.finditer(r"animation(?:-name)?\s*:\s*([A-Za-z0-9_-]+)", merged_css, flags=re.IGNORECASE):
+        kf_body = keyframes_map.get(am.group(1), "")
+        if kf_body:
+            _scan_tx(kf_body)
+    return max(tx_cands, key=lambda v: abs(v))
 
 
 def extract_keyframes_blocks(css_text: str) -> dict[str, str]:
@@ -1766,7 +1885,7 @@ def resolve_pip_steady_inset(
                     candidates.append(ins)
     if not candidates:
         return (0.0, 0.0, 0.0, 0.0)
-    return max(candidates, key=lambda x: x[0] + x[2])
+    return max(candidates, key=lambda x: (x[0] + x[2], x[1] + x[3]))
 
 
 def resolve_max_scale_in_css(merged_css: str, keyframes_map: dict[str, str]) -> float:
@@ -2139,39 +2258,532 @@ def analyze_scene_sync(
     }
 
 
+class _SceneLayoutDOMParser(HTMLParser):
+    """Parse <body> element hierarchy to resolve parent-relative container widths and inline styles."""
+
+    _VOID_TAGS = {
+        "area", "base", "br", "col", "embed", "hr", "img", "input", "link",
+        "meta", "param", "source", "track", "wbr", "path", "line", "circle",
+        "ellipse", "polygon", "polyline", "rect", "stop", "use",
+    }
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.nodes: list[dict[str, Any]] = [
+            {"idx": 0, "tag": "body", "id": "", "classes": [], "style": "", "parent": None, "children": []}
+        ]
+        self.stack: list[int] = [0]
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        t_low = tag.lower()
+        if t_low in {"html", "head", "style", "script", "title"}:
+            return
+        ad = {k.lower(): (v or "") for k, v in attrs}
+        if t_low == "body":
+            self.nodes[0]["id"] = ad.get("id", "")
+            self.nodes[0]["classes"] = ad.get("class", "").split()
+            self.nodes[0]["style"] = ad.get("style", "")
+            return
+        p_idx = self.stack[-1] if self.stack else 0
+        idx = len(self.nodes)
+        self.nodes.append(
+            {
+                "idx": idx,
+                "tag": t_low,
+                "id": ad.get("id", ""),
+                "classes": ad.get("class", "").split(),
+                "style": ad.get("style", ""),
+                "parent": p_idx,
+                "children": [],
+            }
+        )
+        self.nodes[p_idx]["children"].append(idx)
+        if t_low not in self._VOID_TAGS:
+            self.stack.append(idx)
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        t_low = tag.lower()
+        if t_low in {"html", "head", "style", "script", "title", "body"}:
+            return
+        ad = {k.lower(): (v or "") for k, v in attrs}
+        p_idx = self.stack[-1] if self.stack else 0
+        idx = len(self.nodes)
+        self.nodes.append(
+            {
+                "idx": idx,
+                "tag": t_low,
+                "id": ad.get("id", ""),
+                "classes": ad.get("class", "").split(),
+                "style": ad.get("style", ""),
+                "parent": p_idx,
+                "children": [],
+            }
+        )
+        self.nodes[p_idx]["children"].append(idx)
+
+    def handle_endtag(self, tag: str) -> None:
+        t_low = tag.lower()
+        if t_low in {"html", "head", "style", "script", "title", "body"} or t_low in self._VOID_TAGS:
+            return
+        for pos in range(len(self.stack) - 1, 0, -1):
+            if self.nodes[self.stack[pos]]["tag"] == t_low:
+                del self.stack[pos:]
+                break
+
+
 def inspect_boxless_scene(scene_path: Path, film_dir: Path) -> dict[str, Any]:
-    """Check pure frame(t) determinism, fake progress bars, image aspect crop distortion, and space-between classes."""
+    """Check pure frame(t) determinism, 540px bilateral centering, nested container bounds, inner alignment, and bars."""
     txt = scene_path.read_text(encoding="utf-8", errors="replace")
     hard: list[str] = []
+    seen_hard: set[str] = set()
+
+    def _add_hard(msg: str) -> None:
+        if msg not in seen_hard:
+            seen_hard.add(msg)
+            hard.append(msg)
+
     sb_classes_tall: dict[str, float] = {}
     cls_css: dict[str, str] = {}
+    id_css: dict[str, str] = {}
+    tag_css: dict[str, str] = {}
+    raw_rules: list[tuple[str, str]] = []
 
     for sb in re.findall(r"<style\b[^>]*>([\s\S]*?)</style>", txt, flags=re.IGNORECASE):
         sb_no_comments = re.sub(r"/\*[\s\S]*?\*/", "", sb)
         if re.search(r"(?:^|[;{\s])transition\s*:\s*(?!none\b)[^;}]+", sb_no_comments, flags=re.IGNORECASE):
-            hard.append(
+            _add_hard(
                 "违反 OpenFilm 纯函数确定性铁律(SPEC.md §3)：检测到 CSS `transition`，多 worker 乱序跳帧渲染必引发闪烁错位，必须剥离并改写为纯 `window.film.frame(t)` 数学插值"
             )
         sb_no_kf = re.sub(
             r"@keyframes\s+[A-Za-z0-9_-]+\s*\{(?:[^{}]|\{[^{}]*\})*\}", "", sb_no_comments, flags=re.IGNORECASE
         )
-        for cm in re.finditer(r"\.([A-Za-z0-9_-]+)\s*\{([^}]*)\}", sb_no_kf):
-            cname, cbody = cm.group(1), cm.group(2)
-            cls_css[cname] = cls_css.get(cname, "") + ";" + cbody
-            if re.search(r"justify-content\s*:\s*space-between", cbody, flags=re.IGNORECASE):
-                h_px = parse_css_px(cbody, "height")
-                if h_px is not None and h_px >= 380.0:
-                    sb_classes_tall[cname] = h_px
+        sb_no_media = re.sub(r"@(?:media|supports|font-face)[^{]*\{([\s\S]*?)\}", r"\1", sb_no_kf, flags=re.I)
+        for rm_css in re.finditer(r"([^{}]+)\{([^}]*)\}", sb_no_media):
+            sel_group = rm_css.group(1).strip()
+            cbody = rm_css.group(2)
+            if not sel_group or sel_group.startswith("@"):
+                continue
+            for sel_part in [s.strip() for s in sel_group.split(",") if s.strip()]:
+                raw_rules.append((sel_part, cbody))
+                if re.fullmatch(r"\.[A-Za-z0-9_-]+", sel_part):
+                    cname = sel_part[1:]
+                    cls_css[cname] = cls_css.get(cname, "") + ";" + cbody
+                    if re.search(r"justify-content\s*:\s*space-between", cbody, flags=re.IGNORECASE):
+                        h_px = parse_css_px(cbody, "height")
+                        if h_px is not None and h_px >= 380.0:
+                            sb_classes_tall[cname] = h_px
+                elif re.fullmatch(r"#[A-Za-z0-9_-]+", sel_part):
+                    iname = sel_part[1:]
+                    id_css[iname] = id_css.get(iname, "") + ";" + cbody
+                elif re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]*", sel_part):
+                    tname = sel_part.lower()
+                    tag_css[tname] = tag_css.get(tname, "") + ";" + cbody
+
+    # Parse <body> DOM hierarchy so parent-relative children (e.g. .spot-frame inside .slide-shell) resolve W_parent!
+    body_m = re.search(r"<body\b[^>]*>([\s\S]*?)</body>", txt, flags=re.IGNORECASE)
+    body_html = body_m.group(1) if body_m else txt
+    layout_p = _SceneLayoutDOMParser()
+    try:
+        layout_p.feed(txt)
+    except Exception:
+        pass
+    dom_nodes = layout_p.nodes
+
+    for nd in dom_nodes:
+        parts: list[str] = []
+        if nd["tag"] == "body" and "html" in tag_css:
+            parts.append(tag_css["html"])
+        if nd["tag"] in tag_css:
+            parts.append(tag_css[nd["tag"]])
+        for cn in nd["classes"]:
+            if cn in cls_css:
+                parts.append(cls_css[cn])
+        if nd["id"] and nd["id"] in id_css:
+            parts.append(id_css[nd["id"]])
+        # Also apply simple 2-part descendant rules `.parent .child` or `#parent .child`
+        for sel_p, cb_p in raw_rules:
+            toks = sel_p.split()
+            if len(toks) == 2:
+                anc_tok, leaf_tok = toks[0], toks[1]
+                leaf_ok = (
+                    (leaf_tok.startswith(".") and leaf_tok[1:] in nd["classes"])
+                    or (leaf_tok.startswith("#") and leaf_tok[1:] == nd["id"])
+                    or (leaf_tok.lower() == nd["tag"])
+                )
+                if leaf_ok:
+                    cur_anc = nd["parent"]
+                    while cur_anc is not None:
+                        anc_nd = dom_nodes[cur_anc]
+                        if (
+                            (anc_tok.startswith(".") and anc_tok[1:] in anc_nd["classes"])
+                            or (anc_tok.startswith("#") and anc_tok[1:] == anc_nd["id"])
+                            or (anc_tok.lower() == anc_nd["tag"])
+                        ):
+                            parts.append(cb_p)
+                            break
+                        cur_anc = anc_nd["parent"]
+        if nd["style"]:
+            parts.append(nd["style"])
+        nd["merged_css"] = ";".join(parts)
+
+    width_memo: dict[int, float] = {0: parse_css_px(dom_nodes[0]["merged_css"], "width", 1080.0) or 1080.0}
+
+    def _node_pos(idx: int) -> str:
+        m = re.findall(r"(?:^|[;\s{])position\s*:\s*([A-Za-z-]+)", dom_nodes[idx]["merged_css"], flags=re.I)
+        return m[-1].lower() if m else "static"
+
+    def _resolve_node_width(idx: int) -> float:
+        if idx in width_memo:
+            return width_memo[idx]
+        nd = dom_nodes[idx]
+        mc = nd["merged_css"]
+        w_exp = parse_css_px(mc, "width")
+        if w_exp is not None and w_exp > 0:
+            width_memo[idx] = w_exp
+            return w_exp
+        p_idx = nd["parent"]
+        pw = _resolve_node_width(p_idx) if p_idx is not None else 1080.0
+        if re.search(r"(?:^|[;\s{])inset\s*:\s*0(?:\s|px|;|\}|$)", mc, flags=re.I):
+            width_memo[idx] = pw
+            return pw
+        lp = parse_css_px(mc, "left")
+        rp = parse_css_px(mc, "right")
+        if lp is not None and rp is not None and _node_pos(idx) in {"absolute", "fixed"}:
+            eff = max(0.0, pw - lp - rp)
+            width_memo[idx] = eff
+            return eff
+        wm_pct = re.findall(r"(?:^|[;\s{])width\s*:\s*(\d+(?:\.\d+)?)%", mc, flags=re.I)
+        if wm_pct:
+            eff = pw * float(wm_pct[-1]) / 100.0
+            width_memo[idx] = eff
+            return eff
+        # Multi-column grid/flex child approximation
+        if p_idx is not None:
+            pmc = dom_nodes[p_idx]["merged_css"]
+            gm = re.search(r"grid-template-columns\s*:\s*([^;!}]+)", pmc, flags=re.I)
+            if gm:
+                px_cols = [float(x) for x in re.findall(r"(\d+(?:\.\d+)?)px", gm.group(1))]
+                if px_cols:
+                    eff = max(px_cols)
+                    width_memo[idx] = eff
+                    return eff
+                rep_m = re.search(r"repeat\(\s*(\d+)", gm.group(1), flags=re.I)
+                if rep_m and int(rep_m.group(1)) >= 2:
+                    eff = pw / float(rep_m.group(1))
+                    width_memo[idx] = eff
+                    return eff
+            if re.search(r"display\s*:\s*(?:inline-)?flex", pmc, flags=re.I) and not re.search(
+                r"flex-direction\s*:\s*column", pmc, flags=re.I
+            ):
+                n_sib = max(1, len(dom_nodes[p_idx]["children"]))
+                if n_sib >= 2:
+                    eff = pw / float(n_sib)
+                    width_memo[idx] = eff
+                    return eff
+        if _node_pos(idx) in {"static", "relative"} and not re.search(
+            r"display\s*:\s*inline", mc, flags=re.I
+        ):
+            pad_p = parse_css_padding_lr( dom_nodes[p_idx]["merged_css"], pw ) if p_idx is not None else None
+            eff = max(0.0, pw - (pad_p[0] + pad_p[1] if pad_p else 0.0))
+            width_memo[idx] = eff
+            return eff
+        width_memo[idx] = pw
+        return pw
+
+    def _containing_block(idx: int) -> tuple[int, float]:
+        pos = _node_pos(idx)
+        if pos == "fixed":
+            return (0, 1080.0)
+        cur = dom_nodes[idx]["parent"]
+        if pos == "absolute":
+            while cur is not None and cur != 0:
+                c_mc = dom_nodes[cur]["merged_css"]
+                if _node_pos(cur) in {"relative", "absolute", "fixed", "sticky"} or re.search(
+                    r"(?:^|[;\s{])(?:transform|perspective)\s*:\s*(?!none\b)", c_mc, flags=re.I
+                ):
+                    return (cur, _resolve_node_width(cur))
+                cur = dom_nodes[cur]["parent"]
+            return (0, 1080.0)
+        p_i = cur if cur is not None else 0
+        return (p_i, _resolve_node_width(p_i))
+
+    def _has_mirrored_right_sibling(idx: int, l_px: float, w_px: float | None, cb_idx: int, cb_w: float) -> bool:
+        p_i = dom_nodes[idx]["parent"]
+        if p_i is None:
+            return False
+        sib_ids = set(dom_nodes[p_i]["children"]) | set(dom_nodes[cb_idx]["children"])
+        for s_i in sib_ids:
+            if s_i == idx:
+                continue
+            if _node_pos(s_i) not in {"absolute", "fixed"}:
+                continue
+            s_mc = dom_nodes[s_i]["merged_css"]
+            s_r = parse_css_px(s_mc, "right")
+            s_l = parse_css_px(s_mc, "left")
+            s_w = parse_css_px(s_mc, "width")
+            if s_r is not None and abs(s_r - l_px) <= 24.0:
+                return True
+            if s_l is not None:
+                if s_w is not None and abs((cb_w - (s_l + s_w)) - l_px) <= 24.0:
+                    return True
+                if s_w is None and s_l >= cb_w * 0.5:
+                    return True
+        return False
+
+    # Map classes & ids to matching DOM node indices
+    cls_to_nodes: dict[str, list[int]] = {}
+    id_to_nodes: dict[str, list[int]] = {}
+    for nd in dom_nodes[1:]:
+        for cn in nd["classes"]:
+            cls_to_nodes.setdefault(cn, []).append(nd["idx"])
+        if nd["id"]:
+            id_to_nodes.setdefault(nd["id"], []).append(nd["idx"])
+
+    def _audit_positioned_box(
+        label: str,
+        cbody: str,
+        cb_w: float,
+        node_idx: int | None = None,
+        cb_idx: int = 0,
+    ) -> None:
+        pos_m = re.findall(r"(?:^|[;\s{])position\s*:\s*([A-Za-z-]+)", cbody, flags=re.I)
+        pos_v = pos_m[-1].lower() if pos_m else "static"
+        l_px = parse_css_px(cbody, "left")
+        r_px = parse_css_px(cbody, "right")
+        w_px = parse_css_px(cbody, "width")
+        t_px = parse_css_px(cbody, "top")
+        h_px = parse_css_px(cbody, "height")
+        b_px = parse_css_px(cbody, "bottom")
+        has_center_tx = bool(re.search(r"translate(?:X|3d)?\(\s*-50%", cbody, flags=re.IGNORECASE))
+        has_left_50pct = bool(re.search(r"(?:^|[;\s{])left\s*:\s*50%", cbody, flags=re.IGNORECASE))
+        target_cx = cb_w * 0.5 if 480.0 <= cb_w <= 1020.0 else 540.0
+        is_root_cb = cb_w >= 1040.0
+        spans_lower_half = is_root_cb and (
+            (t_px is not None and 850.0 <= t_px < 1540.0)
+            or (t_px is not None and h_px is not None and (t_px + h_px) > 850.0 and h_px < 1700.0)
+            or (b_px is not None and 20.0 < b_px <= 1070.0 and (h_px is None or h_px < 1700.0))
+        )
+        y_span_desc = (
+            f"top={t_px:.0f}px..{t_px + h_px:.0f}px"
+            if (t_px is not None and h_px is not None)
+            else (f"top={t_px:.0f}px" if t_px is not None else f"bottom={b_px:.0f}px" if b_px is not None else "y>=850px")
+        )
+
+        # 1) Full-width wrapper asymmetric padding-left vs padding-right (|pl - pr| > 6.0px)
+        is_full_wrap = (
+            (w_px is not None and w_px >= 960.0)
+            or (l_px is not None and r_px is not None and l_px <= 4.0 and r_px <= 4.0)
+            or bool(re.search(r"(?:^|[;\s{])inset\s*:\s*0(?:\s|px|;|\}|$)", cbody, flags=re.I))
+            or label in {"html", "body"}
+        )
+        if is_full_wrap:
+            pad_lr = parse_css_padding_lr(cbody, cb_w)
+            if pad_lr is not None and abs(pad_lr[0] - pad_lr[1]) > 6.0:
+                _add_hard(
+                    f"全宽容器左右内边距不对称(偏左/偏右)：`{label}` (padding-left={pad_lr[0]:.0f}px vs padding-right={pad_lr[1]:.0f}px，差值 {abs(pad_lr[0]-pad_lr[1]):.0f}px > 6px)，必须左右等距对称居中"
+                )
+
+        # 2) Explicit left + width container centering (<= 6.0px tolerance; parent-relative aware!)
+        if l_px is not None and r_px is None and w_px is not None and not has_center_tx and not has_left_50pct:
+            if 480.0 <= w_px <= 1020.0:
+                cx_rule = l_px + w_px * 0.5
+                if abs(cx_rule - target_cx) > 6.0:
+                    ref_desc = "540px 中轴线" if is_root_cb else f"父容器中心 {target_cx:.0f}px(父宽 {cb_w:.0f}px)"
+                    _add_hard(
+                        f"视频内配套卡片/标题水平偏置(偏左/偏右)：`{label}` (left={l_px:.0f}px, width={w_px:.0f}px -> 中心 x={cx_rule:.0f}px，偏离 {ref_desc} {cx_rule - target_cx:+.0f}px > ±6px)，严禁单侧避让或左窄右宽不对称留白，必须左右等距对称水平居中"
+                    )
+                if spans_lower_half and (w_px > 816.0 or l_px < 132.0 or (1080.0 - (l_px + w_px)) < 132.0):
+                    _add_hard(
+                        f"下半屏卡片越出双侧对称按钮安全区：`{label}` ({y_span_desc} 跨入 y>=850px, left={l_px:.0f}px, width={w_px:.0f}px > 816px)，下半屏 y>=850px 容器必须双侧等距内缩 left=right>=135px(净宽 <=810px)"
+                    )
+            elif pos_v in {"absolute", "fixed"} and 16.0 <= l_px <= 420.0 and w_px < 480.0:
+                cx_narrow = l_px + w_px * 0.5
+                mirrored = (
+                    _has_mirrored_right_sibling(node_idx, l_px, w_px, cb_idx, cb_w)
+                    if node_idx is not None
+                    else False
+                )
+                if abs(cx_narrow - target_cx) > 6.0 and not mirrored:
+                    _add_hard(
+                        f"左上/左侧单向锚定窄块违规：`{label}` (position:{pos_v}, left={l_px:.0f}px, width={w_px:.0f}px -> 中心 x={cx_narrow:.0f}px)，缺少对称右兄弟节点且未对齐 {target_cx:.0f}px 中轴"
+                    )
+
+        # 3) Explicit left + right bilateral margin symmetry (<= 6.0px tolerance)
+        elif l_px is not None and r_px is not None:
+            if abs(l_px - r_px) > 6.0:
+                _add_hard(
+                    f"视频内配套容器左右边距不对称(偏左/偏右)：`{label}` (left={l_px:.0f}px vs right={r_px:.0f}px，差值 {abs(l_px - r_px):.0f}px > 6px)，必须左右等距对称水平居中"
+                )
+            if (
+                spans_lower_half
+                and (l_px > 4.0 or r_px > 4.0)
+                and (l_px < 132.0 or r_px < 132.0)
+            ):
+                _add_hard(
+                    f"下半屏容器越出双侧对称安全边距：`{label}` ({y_span_desc} 跨入 y>=850px, left={l_px:.0f}px, right={r_px:.0f}px < 132px)，下半屏必须保持 left=right>=135px"
+                )
+
+        # 4) Auto-width absolute/fixed left-anchored element (16 <= left <= 420, no right, no width, no translateX(-50%))
+        elif (
+            pos_v in {"absolute", "fixed"}
+            and l_px is not None
+            and 16.0 <= l_px <= 420.0
+            and r_px is None
+            and w_px is None
+            and not has_center_tx
+            and not has_left_50pct
+        ):
+            mirrored = (
+                _has_mirrored_right_sibling(node_idx, l_px, None, cb_idx, cb_w)
+                if node_idx is not None
+                else False
+            )
+            if not mirrored:
+                _add_hard(
+                    f"无宽度约束左锚定浮层/角标偏左违规：`{label}` (position:{pos_v}, left={l_px:.0f}px，无对称 right/width/translateX(-50%))，严禁左上角角标或左贴大字钩子，必须改为 x=540px 中轴水平居中"
+                )
+
+    # Audit DOM elements first (with exact containing-block W_parent!)
+    covered_classes: set[str] = set()
+    covered_ids: set[str] = set()
+    for nd in dom_nodes:
+        idx = nd["idx"]
+        lbl = (
+            f"#{nd['id']}"
+            if nd["id"]
+            else (f".{nd['classes'][0]}" if nd["classes"] else nd["tag"])
+        )
+        cb_i, cb_w = _containing_block(idx) if idx > 0 else (0, 1080.0)
+        _audit_positioned_box(lbl, nd["merged_css"], cb_w, node_idx=idx, cb_idx=cb_i)
+        for cn in nd["classes"]:
+            covered_classes.add(cn)
+        if nd["id"]:
+            covered_ids.add(nd["id"])
+
+    # Also audit any unmounted CSS rules in <style> (e.g. dynamically injected by JS)
+    for sel_part, cbody in raw_rules:
+        if sel_part.startswith(".") and sel_part[1:] in covered_classes:
+            continue
+        if sel_part.startswith("#") and sel_part[1:] in covered_ids:
+            continue
+        if sel_part.lower() in {"body", "html"}:
+            continue
+        _audit_positioned_box(sel_part, cbody, 1080.0, node_idx=None, cb_idx=0)
+
+    # B4 static checks: #cam/stage transform-origin, .rule left origin, top-level header left-align & border-left
+    header_sel_re = re.compile(
+        r"(?:header-zone|top-anchor|eyebrow|kicker|main-title|headline|hero|sub-strip)",
+        flags=re.IGNORECASE,
+    )
+    stage_cam_re = re.compile(r"(?:^|[\s.#])(?:cam|stage|stage-safe|viewport|canvas-wrap)\b", flags=re.IGNORECASE)
+    rule_div_re = re.compile(r"(?:rule|divider|underline|hr-line|accent-line)", flags=re.IGNORECASE)
+
+    for sel_part, cbody in raw_rules:
+        # #cam / stage off-center transform-origin (450..533px)
+        to_m = re.search(
+            r"transform-origin\s*:\s*((?:4[5-9]\d|5[0-2]\d|53[0-3])(?:\.\d+)?)px",
+            cbody,
+            flags=re.IGNORECASE,
+        )
+        if to_m or (
+            stage_cam_re.search(sel_part)
+            and re.search(r"transform-origin\s*:\s*(-?\d+(?:\.\d+)?)px", cbody, flags=re.I)
+        ):
+            ox_m = re.search(r"transform-origin\s*:\s*(-?\d+(?:\.\d+)?)px", cbody, flags=re.I)
+            if ox_m and abs(float(ox_m.group(1)) - 540.0) > 6.0:
+                _add_hard(
+                    f"舞台运镜缩放原点偏离 540px 中轴：`{sel_part}` (transform-origin x={float(ox_m.group(1)):.0f}px != 540px)"
+                )
+
+        # .rule divider with transform-origin: left
+        h_rule = parse_css_px(cbody, "height")
+        if (rule_div_re.search(sel_part) or (h_rule is not None and h_rule <= 8.0)) and re.search(
+            r"transform-origin\s*:\s*left\b", cbody, flags=re.IGNORECASE
+        ):
+            _add_hard(
+                f"分割线单侧左锚定生长违规：`{sel_part}` 含 `transform-origin: left`，必须居中对称展开(`transform-origin: center`)"
+            )
+
+        # Top-level header/banner selectors with explicit text-align: left or border-left: 3-9px
+        if header_sel_re.search(sel_part):
+            if re.search(r"text-align\s*:\s*left\b", cbody, flags=re.IGNORECASE):
+                _add_hard(
+                    f"顶部标题/眉标左对齐违规：`{sel_part}` 含 `text-align: left`，必须按 540px 中轴 `text-align: center` 对称居中"
+                )
+            bl_m = re.search(r"border-left\s*:\s*([3-9](?:\.\d+)?)px", cbody, flags=re.IGNORECASE)
+            br_m = re.search(r"border-right\s*:\s*([3-9](?:\.\d+)?)px", cbody, flags=re.IGNORECASE)
+            if bl_m and not br_m:
+                _add_hard(
+                    f"顶部标题/横幅单侧左竖条失衡：`{sel_part}` 含 `border-left: {bl_m.group(1)}px` 单侧强调条，造成左重右空，须改为居中对称排印"
+                )
+
+    # Check wide single-column DOM blocks (width >= 680px) for border-left: 3-9px or uncentered static narrow blocks
+    for nd in dom_nodes[1:]:
+        idx = nd["idx"]
+        mc = nd["merged_css"]
+        nw = _resolve_node_width(idx)
+        lbl = f"#{nd['id']}" if nd["id"] else (f".{nd['classes'][0]}" if nd["classes"] else nd["tag"])
+        if nw >= 680.0:
+            bl_m = re.search(r"border-left\s*:\s*([3-9](?:\.\d+)?)px", mc, flags=re.IGNORECASE)
+            br_m = re.search(r"border-right\s*:\s*([3-9](?:\.\d+)?)px", mc, flags=re.IGNORECASE)
+            if bl_m and not br_m:
+                _add_hard(
+                    f"宽幅单列卡片单侧 `border-left` 左重右空违规：`{lbl}` (宽 {nw:.0f}px >= 680px，border-left={bl_m.group(1)}px)，宽幅主容器严禁单侧左竖条装饰"
+                )
+            cls_joined = " ".join(nd["classes"]) + " " + nd["id"]
+            if header_sel_re.search(cls_joined) and re.search(r"text-align\s*:\s*left\b", mc, flags=re.I):
+                _add_hard(
+                    f"宽幅标题容器左对齐违规：`{lbl}` (宽 {nw:.0f}px >= 680px) 含 `text-align: left`"
+                )
+
+        # Static/relative child block narrower than wide parent without margin: auto or flex/grid centering
+        w_exp = parse_css_px(mc, "width")
+        p_i = nd["parent"]
+        if (
+            p_i is not None
+            and _node_pos(idx) in {"static", "relative"}
+            and w_exp is not None
+            and 320.0 <= w_exp <= 940.0
+            and nd["tag"] in {"div", "section", "header", "article", "h1", "h2", "p"}
+        ):
+            pw = _resolve_node_width(p_i)
+            pmc = dom_nodes[p_i]["merged_css"]
+            pad_p = parse_css_padding_lr(pmc, pw)
+            inner_pw = pw - (pad_p[0] + pad_p[1] if pad_p else 0.0)
+            has_auto_margin = bool(
+                re.search(r"margin(?:-left|-right|-inline)?\s*:[^;!}]+?\bauto\b", mc, flags=re.I)
+            )
+            parent_centers = bool(
+                re.search(r"display\s*:\s*(?:grid|inline-flex)", pmc, flags=re.I)
+                or (
+                    re.search(r"display\s*:\s*flex", pmc, flags=re.I)
+                    and (
+                        re.search(r"align-items\s*:\s*center", pmc, flags=re.I)
+                        or re.search(r"justify-content\s*:\s*(?:center|space-between|space-around)", pmc, flags=re.I)
+                        or len(dom_nodes[p_i]["children"]) >= 2
+                        and not re.search(r"flex-direction\s*:\s*column", pmc, flags=re.I)
+                    )
+                )
+            )
+            if (inner_pw - w_exp) > 24.0 and not has_auto_margin and not parent_centers:
+                _add_hard(
+                    f"定宽子容器未设 `margin: 0 auto` 导致默认左贴：`{lbl}` (width={w_exp:.0f}px < 父容器净宽 {inner_pw:.0f}px)，静态块元素必须加 `margin: 0 auto` 或父级 Flex 居中"
+                )
 
     scripts_raw = "\n".join(re.findall(r"<script\b[^>]*>([\s\S]*?)</script>", txt, flags=re.IGNORECASE))
     scripts_no_comments = re.sub(r"//[^\r\n]*|/\*[\s\S]*?\*/", "", scripts_raw)
     if re.search(r"\b(?:setTimeout|setInterval)\s*\(", scripts_no_comments):
-        hard.append(
+        _add_hard(
             "违反 OpenFilm 纯函数确定性铁律：`<script>` 含 `setTimeout/setInterval` 异步定时器，并行跳帧渲染时无法触发或状态错乱，必须重构为基于 `t` 的纯函数"
         )
+    for ax_m in re.finditer(
+        r"\b(?:const|let|var)\b[^;\r\n]{0,80}?\b(cx|hx|centerX|stageCx|originX)\s*=\s*((?:4[5-9]\d|5[0-2]\d|53[0-3])(?:\.\d+)?)\b",
+        scripts_no_comments,
+    ):
+        _add_hard(
+            f"`<script>` 画布/舞台中轴常量偏左硬编码：`{ax_m.group(1)} = {ax_m.group(2)}`(偏离 540px 中轴)，必须改为 `540`"
+        )
 
-    body_m = re.search(r"<body\b[^>]*>([\s\S]*?)</body>", txt, flags=re.IGNORECASE)
-    body_html = body_m.group(1) if body_m else txt
     body_no_script = re.sub(r"<(script|style)\b[\s\S]*?</\1>", "", body_html, flags=re.IGNORECASE)
     body_no_defs = re.sub(r"<(defs|clipPath|mask)\b[\s\S]*?</\1>", "", body_no_script, flags=re.IGNORECASE)
 
@@ -2204,7 +2816,7 @@ def inspect_boxless_scene(scene_path: Path, film_dir: Path) -> dict[str, Any]:
         re.search(r'class=["\'][^"\']*\b(?:progress(?:-bar|-fill)?|bar-fill|meter-fill)\b', body_no_script, re.I)
     )
     if (bar_rects >= 1 or has_css_progress) and not has_quant_num:
-        hard.append(
+        _add_hard(
             "违反数据真实性铁律：画面无任何真实量化数值(%/倍数/金额/年份)，却强行绘制伪进度条/假柱状图充数"
         )
 
@@ -2239,7 +2851,7 @@ def inspect_boxless_scene(scene_path: Path, film_dir: Path) -> dict[str, Any]:
                     ar_box = iw_px / ih_px
                     ratio_mismatch = max(ar_box / ar_src, ar_src / ar_box)
                     if ratio_mismatch > 2.2:
-                        hard.append(
+                        _add_hard(
                             f"图片画幅硬塞畸变：`{img_file.name}`(源宽高比 {ar_src:.2f}) 被 cover 强塞入 {iw_px:.0f}x{ih_px:.0f}(宽高比 {ar_box:.2f}，畸变倍数 {ratio_mismatch:.1f}x > 2.2x)"
                         )
             except Exception:
@@ -2389,6 +3001,78 @@ def detect_style_slot(video: Path, film_dir: Path | None, explicit: str | None) 
 # ---------------------------------------------------------------------------
 
 
+def _annotate_safezone_labels_cv2(img_path: Path, is_grid: bool, is_landscape: bool = False) -> None:
+    """Draw crisp bilateral safezone & 540px centerline HUD labels without ffmpeg fontconfig dependency."""
+    if is_landscape or not img_path.is_file():
+        return
+    try:
+        import cv2  # type: ignore
+        import numpy as np  # type: ignore
+
+        buf = np.frombuffer(img_path.read_bytes(), dtype=np.uint8)
+        img = cv2.imdecode(buf, cv2.IMREAD_COLOR)
+        if img is None:
+            return
+        h_tot, w_tot = img.shape[:2]
+        cols, rows = (3, 2) if is_grid else (1, 1)
+        tw, th = w_tot // cols, h_tot // rows
+        sf = tw / 1080.0
+        font_sc = 0.37 if is_grid else 0.72
+        thick = 1 if is_grid else 2
+        pad_x = 5 if is_grid else 10
+        pad_y = 4 if is_grid else 7
+
+        def _put_badge(text: str, x_anc: int, y_top: int, fg: tuple[int, int, int], align: str) -> None:
+            (tw_t, th_t), base_t = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, font_sc, thick)
+            bw = tw_t + 2 * pad_x
+            bh = th_t + base_t + 2 * pad_y
+            if align == "center":
+                bx1 = x_anc - bw // 2
+            elif align == "right":
+                bx1 = x_anc - bw
+            else:
+                bx1 = x_anc
+            by1 = y_top
+            bx2 = min(w_tot - 1, max(0, bx1 + bw))
+            by2 = min(h_tot - 1, max(0, by1 + bh))
+            bx1 = max(0, bx1)
+            by1 = max(0, by1)
+            if bx2 > bx1 and by2 > by1:
+                roi = img[by1:by2, bx1:bx2].astype(np.float32) * 0.20
+                img[by1:by2, bx1:bx2] = roi.astype(np.uint8)
+                cv2.rectangle(img, (bx1, by1), (bx2, by2), fg, 1, cv2.LINE_AA)
+            cv2.putText(
+                img,
+                text,
+                (bx1 + pad_x, by1 + pad_y + th_t),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                font_sc,
+                fg,
+                thick,
+                cv2.LINE_AA,
+            )
+
+        cyan_bgr = (255, 255, 0)
+        orange_bgr = (45, 185, 255)
+        for r_i in range(rows):
+            for c_i in range(cols):
+                ox, oy = c_i * tw, r_i * th
+                cx_tile = ox + int(round(540.0 * sf))
+                cy_tile = oy + int(round(960.0 * sf))
+                # Crisp crosshair tick at (540, 960)
+                arm = max(5, int(round(12.0 * sf)))
+                cv2.line(img, (cx_tile - arm, cy_tile), (cx_tile + arm, cy_tile), cyan_bgr, 1, cv2.LINE_AA)
+                _put_badge("540px CENTER", cx_tile, oy + int(round(192.0 * sf)), cyan_bgr, "center")
+                _put_badge("SYM MARGIN L (0..135)", ox + max(3, int(round(6.0 * sf))), oy + int(round(806.0 * sf)), orange_bgr, "left")
+                _put_badge("BTN/SYM R (945..1080)", ox + tw - max(3, int(round(6.0 * sf))), oy + int(round(806.0 * sf)), orange_bgr, "right")
+
+        ok, enc = cv2.imencode(".png", img)
+        if ok:
+            img_path.write_bytes(enc.tobytes())
+    except Exception:
+        pass
+
+
 def render_safezone_overlays(
     video: Path,
     duration: float,
@@ -2414,15 +3098,21 @@ def render_safezone_overlays(
             "drawbox=x=1760:y=360:w=3:h=540:color=orange@0.95:t=fill"
         )
     else:
+        # Bilateral symmetric lower-half guides (x=0..135 & x=945..1080, y=850..1500) + cyan 540px vertical centerline
         box_filter = (
             "drawbox=x=0:y=0:w=1080:h=180:color=red@0.26:t=fill,"
             "drawbox=x=0:y=178:w=1080:h=3:color=red@0.90:t=fill,"
             "drawbox=x=0:y=1560:w=1080:h=360:color=red@0.26:t=fill,"
             "drawbox=x=0:y=1560:w=1080:h=3:color=red@0.90:t=fill,"
-            "drawbox=x=930:y=850:w=150:h=650:color=orange@0.32:t=fill,"
-            "drawbox=x=930:y=850:w=3:h=650:color=orange@0.95:t=fill,"
-            "drawbox=x=930:y=850:w=150:h=3:color=orange@0.95:t=fill,"
-            "drawbox=x=930:y=1497:w=150:h=3:color=orange@0.95:t=fill,"
+            "drawbox=x=0:y=850:w=135:h=650:color=orange@0.28:t=fill,"
+            "drawbox=x=132:y=850:w=3:h=650:color=orange@0.95:t=fill,"
+            "drawbox=x=0:y=850:w=135:h=3:color=orange@0.95:t=fill,"
+            "drawbox=x=0:y=1497:w=135:h=3:color=orange@0.95:t=fill,"
+            "drawbox=x=945:y=850:w=135:h=650:color=orange@0.28:t=fill,"
+            "drawbox=x=945:y=850:w=3:h=650:color=orange@0.95:t=fill,"
+            "drawbox=x=945:y=850:w=135:h=3:color=orange@0.95:t=fill,"
+            "drawbox=x=945:y=1497:w=135:h=3:color=orange@0.95:t=fill,"
+            "drawbox=x=539:y=0:w=3:h=1920:color=cyan@0.92:t=fill,"
             "drawbox=x=0:y=1120:w=1080:h=2:color=cyan@0.55:t=fill"
         )
 
@@ -2455,6 +3145,7 @@ def render_safezone_overlays(
     proc1 = run_ffmpeg_decode_cmd(_build_grid_cmd)
     if proc1.returncode != 0:
         raise RuntimeError(f"safezone-grid render failed: {proc1.stderr.strip()}")
+    _annotate_safezone_labels_cv2(grid_path, is_grid=True, is_landscape=is_landscape)
 
     tail_t = round(max(0.05, duration - 0.8), 2)
     proc2 = run_ffmpeg_decode_cmd(
@@ -2478,6 +3169,7 @@ def render_safezone_overlays(
     )
     if proc2.returncode != 0:
         raise RuntimeError(f"safezone-tail render failed: {proc2.stderr.strip()}")
+    _annotate_safezone_labels_cv2(tail_path, is_grid=False, is_landscape=is_landscape)
 
     result: dict[str, Any] = {
         "safezone_grid": rel_path(grid_path),
@@ -2593,6 +3285,7 @@ def render_safezone_overlays(
                 f_pip_parts.append(
                     f"[{idx}:v]scale=1080:1920,crop=1080:560:0:130,"
                     f"drawbox=x=0:y=50:w=1080:h=2:color=red@0.85:t=fill,"
+                    f"drawbox=x=539:y=0:w=2:h=560:color=cyan@0.90:t=fill,"
                     f"scale=720:374[pp{idx}]"
                 )
             npip = len(picked_pip)
@@ -2665,72 +3358,233 @@ def render_safezone_overlays(
 _SPEAKER_FOCUS_CACHE: dict[Path, dict[str, Any]] = {}
 
 
-def probe_speaker_horizontal_focus(video_path: Path, samples: int = 6) -> dict[str, Any]:
-    """Measure speaker horizontal face center (`face_cx_pct`) and vertical head span from source video."""
-    rp = video_path.resolve()
-    if rp in _SPEAKER_FOCUS_CACHE:
-        return _SPEAKER_FOCUS_CACHE[rp]
+def _compute_centered_object_pos_x(face_cx_pct: float, ar: float, box_w: float = 1080.0, box_h: float = 1920.0) -> float:
+    """Compute exact CSS object-position-x% to place `face_cx_pct` at horizontal center `box_w / 2`."""
+    rw = box_h * ar
+    if rw > box_w + 5.0:
+        return round(
+            max(0.0, min(100.0, (((face_cx_pct / 100.0) * rw - box_w * 0.5) / (rw - box_w)) * 100.0)),
+            1,
+        )
+    return round(face_cx_pct, 1)
 
-    probe = ffprobe_json(video_path)
-    dur = float((probe.get("format") or {}).get("duration") or 0.0)
-    vs = next((s for s in (probe.get("streams") or []) if s.get("codec_type") == "video"), None)
-    vw = int((vs or {}).get("width") or 1920)
-    vh = int((vs or {}).get("height") or 1080)
-    ar = round(vw / max(1, vh), 4)
 
-    t_list = (
-        [round(dur * r, 2) for r in (0.14, 0.28, 0.44, 0.60, 0.76, 0.88)[: max(1, samples)]]
-        if dur > 1.2
-        else [0.2]
-    )
-    out_w, out_h = 320, max(180, int(round(320 / max(0.5, ar))))
-    if out_h % 2 == 1:
-        out_h += 1
+def _summarize_speaker_samples(
+    samples_list: list[tuple[float, float, float, float, float]],
+    ar: float,
+) -> dict[str, Any]:
+    """Summarize `(t, cx_pct, fw_pct, top_v, chin_v)` samples into envelope midpoint & adaptive framing."""
+    if not samples_list:
+        opt_full = _compute_centered_object_pos_x(50.0, ar, 1080.0, 1920.0)
+        opt_comf = _compute_centered_object_pos_x(50.0, ar, 1080.0, 1380.0)
+        return {
+            "face_cx_pct": 50.0,
+            "face_cx_min_pct": 50.0,
+            "face_cx_max_pct": 50.0,
+            "face_w_pct": 16.0,
+            "head_top_v": 0.14,
+            "chin_v": 0.50,
+            "span_v": 0.36,
+            "full_9x16_face_w_px": round(0.16 * 1920.0 * ar, 1),
+            "envelope_margin_9x16_px": 300.0,
+            "max_allowed_scale": 1.06,
+            "recommended_framing": "fullscreen_centered",
+            "recommended_object_position": f"{opt_full:.1f}% 38%",
+            "recommended_comfort_box": [0, 210, 1080, 1380],
+            "recommended_comfort_object_position": f"{opt_comf:.1f}% 36%",
+        }
 
-    cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error"]
-    for t_s in t_list:
-        cmd += ["-ss", f"{t_s:.2f}", "-i", str(video_path)]
-    vf_parts = [f"[{i}:v]scale={out_w}:{out_h},format=rgb24[f{i}]" for i in range(len(t_list))]
-    if len(t_list) == 1:
-        f_map = "[f0]"
+    cxs = sorted(x[1] for x in samples_list)
+    fws = sorted(x[2] for x in samples_list)
+    tops = [x[3] for x in samples_list]
+    chins = [x[4] for x in samples_list]
+
+    if len(cxs) >= 5:
+        k_trim = min(max(1, int(round(len(cxs) * 0.15))), (len(cxs) - 1) // 2)
+        cx_min = cxs[k_trim]
+        cx_max = cxs[len(cxs) - 1 - k_trim]
     else:
-        vf_parts.append(f"{''.join(f'[f{i}]' for i in range(len(t_list)))}vstack=inputs={len(t_list)}[stacked]")
-        f_map = "[stacked]"
-    cmd += ["-filter_complex", ";".join(vf_parts), "-map", f_map, "-frames:v", "1", "-f", "rawvideo", "-"]
-    proc = run_cmd_bytes(cmd)
-    frame_bytes = out_w * out_h * 3
+        cx_min = cxs[0]
+        cx_max = cxs[-1]
 
-    cx_vals: list[float] = []
-    top_v_vals: list[float] = []
-    chin_v_vals: list[float] = []
-    method = "default_center"
+    cx_med = float(cxs[len(cxs) // 2])
+    cx_mid = round(0.70 * cx_med + 0.30 * 0.5 * (cx_min + cx_max), 1)
+    fw_med = round(float(fws[len(fws) // 2]), 2)
+    head_top_v = round(float(sum(tops) / len(tops)), 3)
+    chin_v = round(float(sum(chins) / len(chins)), 3)
+    span_v = round(float(max(0.10, chin_v - head_top_v)), 3)
 
-    if proc.returncode == 0 and len(proc.stdout) >= frame_bytes:
+    rw_1920 = 1920.0 * ar
+    opt_pos_x = _compute_centered_object_pos_x(cx_mid, ar, 1080.0, 1920.0)
+    ox_1920 = max(0.0, rw_1920 - 1080.0) * (opt_pos_x / 100.0)
+    full_face_w_px = round((fw_med / 100.0) * rw_1920, 1)
+    half_head_px = max(135.0, full_face_w_px * 0.62)
+    left_edge_min = ((cx_min / 100.0) * rw_1920 - ox_1920) - half_head_px
+    right_edge_max = ((cx_max / 100.0) * rw_1920 - ox_1920) + half_head_px
+    env_margin_px = round(min(left_edge_min, 1080.0 - right_edge_max), 1)
+
+    needs_comfort = (span_v > 0.38) or (full_face_w_px > 440.0) or (env_margin_px < 110.0)
+    max_scale = 1.00 if (needs_comfort or span_v > 0.36) else 1.06
+    opt_comf_x = _compute_centered_object_pos_x(cx_mid, ar, 1080.0, 1380.0)
+
+    return {
+        "face_cx_pct": float(cx_mid),
+        "face_cx_min_pct": round(float(cx_min), 1),
+        "face_cx_max_pct": round(float(cx_max), 1),
+        "face_w_pct": float(fw_med),
+        "head_top_v": float(head_top_v),
+        "chin_v": float(chin_v),
+        "span_v": float(span_v),
+        "full_9x16_face_w_px": float(full_face_w_px),
+        "envelope_margin_9x16_px": float(env_margin_px),
+        "max_allowed_scale": float(max_scale),
+        "recommended_framing": "comfort_midshot" if needs_comfort else "fullscreen_centered",
+        "recommended_object_position": f"{opt_pos_x:.1f}% 38%",
+        "recommended_comfort_box": [0, 210, 1080, 1380],
+        "recommended_comfort_object_position": f"{opt_comf_x:.1f}% 36%",
+    }
+
+
+def _merge_time_slices(raw_slices: list[tuple[float, float]], dur: float, pad: float = 0.25) -> list[tuple[float, float]]:
+    cleaned: list[tuple[float, float]] = []
+    for a, b in raw_slices:
+        s0 = max(0.0, min(dur, float(a) - pad))
+        s1 = max(0.0, min(dur, float(b) + pad))
+        if s1 - s0 >= 0.08:
+            cleaned.append((s0, s1))
+    cleaned.sort(key=lambda x: x[0])
+    merged: list[tuple[float, float]] = []
+    for s0, s1 in cleaned:
+        if merged and s0 <= merged[-1][1] + 0.8:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], s1))
+        else:
+            merged.append((s0, s1))
+    return merged
+
+
+def probe_speaker_horizontal_focus(
+    video_path: Path,
+    samples: int = 16,
+    t_range: tuple[float, float] | None = None,
+    slice_ranges: list[tuple[float, float]] | None = None,
+) -> dict[str, Any]:
+    """Measure speaker horizontal face movement envelope (`face_cx_min..max -> mid`) at >=1.5 fps (up to 240 frames)."""
+    rp = video_path.resolve()
+
+    def _decode_and_detect_slices(
+        slices_to_scan: list[tuple[float, float]],
+        vw: int,
+        vh: int,
+        ar: float,
+        max_frames_budget: int = 240,
+    ) -> tuple[list[tuple[float, float, float, float, float]], str, float]:
+        out_w, out_h = 480, max(240, int(round(480 / max(0.5, ar))))
+        if out_h % 2 == 1:
+            out_h += 1
+        frame_bytes = out_w * out_h * 3
+        total_span = sum(max(0.15, b - a) for a, b in slices_to_scan)
+        target_fps = max(1.5, float(samples) / max(1.0, total_span))
+        target_fps = min(2.4, target_fps)
+        if total_span * target_fps > float(max_frames_budget):
+            target_fps = max(0.5, float(max_frames_budget) / max(1.0, total_span))
+
+        found_samples: list[tuple[float, float, float, float, float]] = []
+        det_method = "default_center"
         try:
             import cv2  # type: ignore
             import numpy as np  # type: ignore
 
+            models = _get_face_models()
+            yunet = models[0] if models is not None else None
             cascade_p = Path(cv2.data.haarcascades) / "haarcascade_frontalface_default.xml"
             clf = cv2.CascadeClassifier(str(cascade_p)) if cascade_p.is_file() else None
-            n_frames = min(len(t_list), len(proc.stdout) // frame_bytes)
-            frames_gray = []
-            for idx in range(n_frames):
-                arr = np.frombuffer(
-                    proc.stdout[idx * frame_bytes : (idx + 1) * frame_bytes], dtype=np.uint8
-                ).reshape((out_h, out_w, 3))
-                gray = cv2.cvtColor(arr, cv2.COLOR_RGB2GRAY)
-                frames_gray.append(gray)
-                if clf is not None:
-                    faces = clf.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=4, minSize=(26, 26))
-                    if len(faces) > 0:
-                        fx, fy, fw, fh = max(faces, key=lambda b: int(b[2]) * int(b[3]))
-                        cx_vals.append(((fx + fw * 0.5) / out_w) * 100.0)
-                        top_v_vals.append(max(0.02, (fy - fh * 0.22) / out_h))
-                        chin_v_vals.append(min(0.95, (fy + fh * 1.05) / out_h))
-                        method = "opencv_haar_face"
+            frames_gray: list[Any] = []
+            first_t = slices_to_scan[0][0] if slices_to_scan else 0.2
+            remaining = max_frames_budget
 
-            if not cx_vals and len(frames_gray) >= 2:
-                # Temporal motion centroid in upper 70% of frame (talking head moves while wall stays still!)
+            for s0, s1 in slices_to_scan:
+                if remaining <= 0:
+                    break
+                seg_dur = max(0.15, s1 - s0)
+                want_n = max(1, min(remaining, int(math.ceil(seg_dur * target_fps))))
+
+                def _build_seg_cmd(hw_flags: list[str]) -> list[str]:
+                    return [
+                        "ffmpeg",
+                        "-nostdin",
+                        "-hide_banner",
+                        "-loglevel",
+                        "error",
+                        *hw_flags,
+                        "-ss",
+                        f"{s0:.2f}",
+                        "-t",
+                        f"{seg_dur:.2f}",
+                        "-i",
+                        str(video_path),
+                        "-vf",
+                        f"fps={target_fps:.3f},scale={out_w}:{out_h},format=rgb24",
+                        "-frames:v",
+                        str(want_n),
+                        "-f",
+                        "rawvideo",
+                        "-",
+                    ]
+
+                proc = (
+                    run_cmd_bytes(_build_seg_cmd(["-hwaccel", "cuda"]))
+                    if has_cuda_hwaccel()
+                    else run_cmd_bytes(_build_seg_cmd([]))
+                )
+                if proc.returncode != 0 or len(proc.stdout) < frame_bytes:
+                    proc = run_cmd_bytes(_build_seg_cmd([]))
+                if proc.returncode != 0 or len(proc.stdout) < frame_bytes:
+                    continue
+
+                n_got = min(want_n, len(proc.stdout) // frame_bytes)
+                remaining -= n_got
+                for idx in range(n_got):
+                    t_cur = round(min(s1, s0 + (idx + 0.5) / max(0.2, target_fps)), 2)
+                    rgb_arr = np.frombuffer(
+                        proc.stdout[idx * frame_bytes : (idx + 1) * frame_bytes], dtype=np.uint8
+                    ).reshape((out_h, out_w, 3))
+                    gray = cv2.cvtColor(rgb_arr, cv2.COLOR_RGB2GRAY)
+                    frames_gray.append(gray)
+                    detected_box: tuple[float, float, float, float] | None = None
+                    detected_cx_px: float | None = None
+                    if yunet is not None:
+                        bgr_arr = cv2.cvtColor(rgb_arr, cv2.COLOR_RGB2BGR)
+                        yunet.setInputSize((out_w, out_h))
+                        _, yfaces = yunet.detect(bgr_arr)
+                        if yfaces is not None and len(yfaces) > 0:
+                            yf = max(yfaces, key=lambda r: float(r[2]) * float(r[3]))
+                            detected_box = (float(yf[0]), float(yf[1]), float(yf[2]), float(yf[3]))
+                            if len(yf) >= 8:
+                                eye_mid_x = 0.5 * (float(yf[4]) + float(yf[6]))
+                                if float(yf[0]) <= eye_mid_x <= float(yf[0]) + float(yf[2]):
+                                    detected_cx_px = eye_mid_x
+                            det_method = "yunet_envelope"
+                    if detected_box is None and clf is not None:
+                        faces = clf.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=4, minSize=(32, 32))
+                        if len(faces) > 0:
+                            fx_i, fy_i, fw_i, fh_i = max(faces, key=lambda b: int(b[2]) * int(b[3]))
+                            detected_box = (float(fx_i), float(fy_i), float(fw_i), float(fh_i))
+                            if det_method == "default_center":
+                                det_method = "opencv_haar_envelope"
+                    if detected_box is not None:
+                        fx, fy, fw, fh = detected_box
+                        cx_use = detected_cx_px if detected_cx_px is not None else (fx + fw * 0.5)
+                        found_samples.append(
+                            (
+                                t_cur,
+                                (cx_use / out_w) * 100.0,
+                                (fw / out_w) * 100.0,
+                                max(0.02, (fy - fh * 0.20) / out_h),
+                                min(0.95, (fy + fh * 1.04) / out_h),
+                            )
+                        )
+
+            if not found_samples and len(frames_gray) >= 2:
                 diffs = [
                     np.abs(frames_gray[i + 1].astype(np.float32) - frames_gray[i].astype(np.float32))
                     for i in range(len(frames_gray) - 1)
@@ -2739,36 +3593,91 @@ def probe_speaker_horizontal_focus(video_path: Path, samples: int = 6) -> dict[s
                 col_w = np.sum(mean_diff, axis=0)
                 if float(np.sum(col_w)) > 50.0:
                     xs = np.arange(out_w, dtype=np.float32) + 0.5
-                    cx_vals.append(float(np.sum(xs * col_w) / np.sum(col_w)) / out_w * 100.0)
-                    method = "temporal_motion_centroid"
+                    mcx = float(np.sum(xs * col_w) / np.sum(col_w)) / out_w * 100.0
+                    found_samples.append((first_t, mcx, 16.0, 0.14, 0.50))
+                    det_method = "temporal_motion_centroid"
         except Exception:
             pass
 
-    cx_vals.sort()
-    face_cx = round(float(cx_vals[len(cx_vals) // 2]), 1) if cx_vals else 50.0
-    head_top_v = round(float(sum(top_v_vals) / len(top_v_vals)), 3) if top_v_vals else 0.14
-    chin_v = round(float(sum(chin_v_vals) / len(chin_v_vals)), 3) if chin_v_vals else 0.54
-    span_v = round(float(max(0.1, chin_v - head_top_v)), 3)
-    # Exact CSS object-position-x% to place face_cx at x=540px on a 1080x1920 cover canvas:
-    rw_1920 = 1920.0 * ar
-    if rw_1920 > 1085.0:
-        opt_pos_x = round(max(0.0, min(100.0, (((face_cx / 100.0) * rw_1920 - 540.0) / (rw_1920 - 1080.0)) * 100.0)), 1)
-    else:
-        opt_pos_x = round(face_cx, 1)
+        return found_samples, det_method, round(target_fps, 2)
 
-    res = {
-        "video": rel_path(video_path),
-        "source_size": [int(vw), int(vh)],
-        "aspect_ratio": float(ar),
-        "detector": method,
-        "face_cx_pct": float(face_cx),
-        "head_top_v": float(head_top_v),
-        "chin_v": float(chin_v),
-        "span_v": float(span_v),
-        "recommended_object_position": f"{opt_pos_x:.1f}% 38%",
-    }
-    _SPEAKER_FOCUS_CACHE[rp] = res
-    return res
+    if rp not in _SPEAKER_FOCUS_CACHE:
+        probe = ffprobe_json(video_path)
+        dur = float((probe.get("format") or {}).get("duration") or 0.0)
+        vs = next((s for s in (probe.get("streams") or []) if s.get("codec_type") == "video"), None)
+        vw = int((vs or {}).get("width") or 1920)
+        vh = int((vs or {}).get("height") or 1080)
+        ar = round(vw / max(1, vh), 4)
+
+        init_slices = (
+            _merge_time_slices(slice_ranges, dur, pad=0.30)
+            if slice_ranges
+            else ([(0.02 * dur, 0.98 * dur)] if dur > 1.2 else [(0.0, max(0.3, dur))])
+        )
+        if not init_slices:
+            init_slices = [(0.0, max(0.3, dur))]
+
+        raw_samples, method, eff_fps = _decode_and_detect_slices(init_slices, vw, vh, ar, max_frames_budget=240)
+        summary = _summarize_speaker_samples(raw_samples, ar)
+        base_res: dict[str, Any] = {
+            "video": rel_path(video_path),
+            "source_size": [int(vw), int(vh)],
+            "aspect_ratio": float(ar),
+            "detector": method,
+            "sample_fps": eff_fps,
+            "sample_count": len(raw_samples),
+            "_dur": dur,
+            "_covered_slices": init_slices,
+            "_raw_samples": raw_samples,
+            **summary,
+        }
+        _SPEAKER_FOCUS_CACHE[rp] = base_res
+    elif slice_ranges or t_range:
+        cached_entry = _SPEAKER_FOCUS_CACHE[rp]
+        dur_c = float(cached_entry.get("_dur") or 0.0)
+        cov_c: list[tuple[float, float]] = list(cached_entry.get("_covered_slices") or [])
+        req_list = list(slice_ranges or []) + ([t_range] if t_range else [])
+        uncovered: list[tuple[float, float]] = []
+        for r0, r1 in req_list:
+            if not any(c0 <= r0 + 0.15 and c1 >= r1 - 0.15 for c0, c1 in cov_c) or float(
+                cached_entry.get("sample_fps") or 0.0
+            ) < 1.45:
+                uncovered.append((r0, r1))
+        if uncovered and dur_c > 0.5:
+            merged_unc = _merge_time_slices(uncovered, dur_c, pad=0.30)
+            if merged_unc:
+                vw_c, vh_c = cached_entry["source_size"]
+                ar_c = float(cached_entry["aspect_ratio"])
+                extra_s, extra_m, extra_fps = _decode_and_detect_slices(
+                    merged_unc, vw_c, vh_c, ar_c, max_frames_budget=240
+                )
+                if extra_s:
+                    by_t = {round(s[0], 2): s for s in (cached_entry.get("_raw_samples") or [])}
+                    for es in extra_s:
+                        by_t[round(es[0], 2)] = es
+                    merged_raw = [by_t[k] for k in sorted(by_t.keys())]
+                    cached_entry["_raw_samples"] = merged_raw
+                    cached_entry["sample_count"] = len(merged_raw)
+                    cached_entry["sample_fps"] = max(float(cached_entry.get("sample_fps") or 0.0), extra_fps)
+                    if cached_entry.get("detector") == "default_center" and extra_m != "default_center":
+                        cached_entry["detector"] = extra_m
+                    cached_entry["_covered_slices"] = _merge_time_slices(cov_c + merged_unc, dur_c, pad=0.0)
+                    cached_entry.update(_summarize_speaker_samples(merged_raw, ar_c))
+
+    cached = _SPEAKER_FOCUS_CACHE[rp]
+    raw_all: list[tuple[float, float, float, float, float]] = cached.get("_raw_samples") or []
+    if t_range is not None and raw_all:
+        t0, t1 = t_range
+        sub_s = [s for s in raw_all if (t0 - 0.22) <= s[0] <= (t1 + 0.22)]
+        if len(sub_s) < 2:
+            sub_s = [s for s in raw_all if (t0 - 0.85) <= s[0] <= (t1 + 0.85)]
+        if not sub_s:
+            mid_t = 0.5 * (t0 + t1)
+            sub_s = sorted(raw_all, key=lambda s: abs(s[0] - mid_t))[:3]
+        sub_summary = _summarize_speaker_samples(sub_s, float(cached["aspect_ratio"]))
+        return {k: v for k, v in {**cached, **sub_summary, "slice_sample_count": len(sub_s)}.items() if not k.startswith("_")}
+
+    return {k: v for k, v in cached.items() if not k.startswith("_")}
 
 
 def _load_declared_face_cx(film_dir: Path) -> float | None:
@@ -2821,10 +3730,11 @@ def audit_film_dir(
     if sub_file.exists():
         sub_raw_pre = sub_file.read_text(encoding="utf-8", errors="replace")
         for cm in re.findall(
-            r"\[\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*,\s*([\"'])(.*?)\3",
+            r"\[\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*,\s*([\"'])((?:\\.|(?!\3).)*)\3",
             sub_raw_pre,
         ):
-            s_t, e_t, h_txt = float(cm[0]), float(cm[1]), cm[3]
+            s_t, e_t = float(cm[0]), float(cm[1])
+            h_txt = cm[3].replace('\\"', '"').replace("\\'", "'")
             raw_cues_html.append((s_t, e_t, h_txt))
             parsed_cues_sync.append((s_t, e_t, strip_html(h_txt)))
 
@@ -3171,9 +4081,16 @@ def audit_film_dir(
             bn = Path(c["base_src"]).name.lower()
             return bn in speaker_vids_early or bool(SPEAKER_VID_NAME_RE.search(bn))
 
-        # 3b. Optical Color Grading (--of-lut) check on speaker <video> clips (including auxiliary tracks)
+        def is_blurred_bed_clip(c: dict[str, Any]) -> bool:
+            if c.get("tag") != "video":
+                return False
+            return bool(re.search(r"blur\(\s*(?:[89]|[1-9]\d+(?:\.\d+)?)px", merged_clip_css(c), flags=re.IGNORECASE))
+
+        # 3b. Optical Color Grading (--of-lut) check on speaker <video> clips (excluding Gaussian blurred optical beds)
         all_speaker_clips = [
-            c for c in (main_clips + pip_clips + cutout_clips + aux_visual_clips) if is_speaker_vid_clip(c)
+            c
+            for c in (main_clips + pip_clips + cutout_clips + aux_visual_clips)
+            if is_speaker_vid_clip(c) and not is_blurred_bed_clip(c)
         ]
         if all_speaker_clips:
             ungraded_ids: list[str] = []
@@ -3199,41 +4116,88 @@ def audit_film_dir(
                     f"LUT 文件缺失：`--of-lut` 引用的调色文件不存在({', '.join(sorted(set(missing_lut_files)))})"
                 )
 
-            # 3b-2. Fullscreen / Zoomed Speaker Horizontal Centering Gate (prevents face drifting into x>930px)
+            # 3b-2. Fullscreen / Comfort-Midshot / Cutout / Triptych Speaker Symmetric 540px Centering & Zoom Cap (<=1.06) Gate
             decl_cx = _load_declared_face_cx(film_dir)
             offcenter_faces: list[str] = []
+            overzoomed_faces: list[str] = []
             speaker_focus_reports: list[dict[str, Any]] = []
-            for mc in main_clips:
-                if not is_speaker_vid_clip(mc):
+            used_slices_by_src: dict[Path, list[tuple[float, float]]] = {}
+            for sc_sl in all_speaker_clips:
+                if sc_sl.get("t_in") is not None and sc_sl.get("t_out") is not None:
+                    sp_p = (film_dir / sc_sl["base_src"]).resolve()
+                    used_slices_by_src.setdefault(sp_p, []).append((float(sc_sl["t_in"]), float(sc_sl["t_out"])))
+
+            stage_speaker_candidates = [
+                c
+                for c in (
+                    main_clips
+                    + cutout_clips
+                    + triptych_clips
+                    + [ax for ax in aux_visual_clips if ax not in triptych_clips]
+                )
+                if is_speaker_vid_clip(c)
+            ]
+            seen_spk_clip_objs: set[int] = set()
+            for mc in stage_speaker_candidates:
+                if id(mc) in seen_spk_clip_objs:
                     continue
+                seen_spk_clip_objs.add(id(mc))
+                m_css = merged_clip_css(mc)
+                # Skip homologous Gaussian blurred bokeh backdrop beds (PF3 / L1-Comfort optical bed)
+                if re.search(r"blur\(\s*(?:[89]|[1-9]\d+(?:\.\d+)?)px", m_css, flags=re.IGNORECASE):
+                    continue
+
                 vf_sp = film_dir / mc["base_src"]
                 sp_ar = 16.0 / 9.0
-                sp_span_v = 0.38
+                sp_span_v = 0.34
+                sp_fw_pct = 16.0
                 eff_cx = decl_cx
+                cx_min_p: float | None = None
+                cx_max_p: float | None = None
+                clip_tr = (
+                    (float(mc["t_in"]), float(mc["t_out"]))
+                    if (mc.get("t_in") is not None and mc.get("t_out") is not None)
+                    else None
+                )
                 if vf_sp.is_file():
-                    focus_meta = probe_speaker_horizontal_focus(vf_sp, samples=4)
+                    focus_meta = probe_speaker_horizontal_focus(
+                        vf_sp,
+                        samples=16,
+                        t_range=clip_tr,
+                        slice_ranges=used_slices_by_src.get(vf_sp.resolve()),
+                    )
                     sp_ar = float(focus_meta.get("aspect_ratio") or sp_ar)
                     sp_span_v = float(focus_meta.get("span_v") or sp_span_v)
-                    if eff_cx is None:
-                        eff_cx = float(focus_meta.get("face_cx_pct") or 50.0)
+                    sp_fw_pct = float(focus_meta.get("face_w_pct") or sp_fw_pct)
+                    cx_min_p = float(focus_meta.get("face_cx_min_pct") or focus_meta.get("face_cx_pct") or 50.0)
+                    cx_max_p = float(focus_meta.get("face_cx_max_pct") or focus_meta.get("face_cx_pct") or 50.0)
+                    eff_cx = float(focus_meta.get("face_cx_pct") or eff_cx or 50.0)
                 if eff_cx is None:
                     eff_cx = 50.0
+                if cx_min_p is None:
+                    cx_min_p = eff_cx
+                if cx_max_p is None:
+                    cx_max_p = eff_cx
 
-                m_css = merged_clip_css(mc)
                 box_l = parse_css_px(m_css, "left", 0.0) or 0.0
                 box_w = parse_css_px(m_css, "width", 1080.0) or 1080.0
                 box_h = parse_css_px(m_css, "height", 1920.0) or 1920.0
+                if re.search(r"translate(?:X|3d)?\(\s*-50%", m_css, flags=re.I) and (
+                    re.search(r"(?:^|[;\s{])left\s*:\s*50%", m_css, flags=re.I) or box_l == 540.0
+                ):
+                    box_l = 540.0 - box_w * 0.5
                 it_s, ir_s, ib_s, il_s = resolve_pip_steady_inset(m_css, keyframes_map, box_w, box_h)
-                vis_w_s = box_w - il_s - ir_s
-                if vis_w_s < 860.0:
-                    continue  # Side-column / PiP cropped window, not fullscreen L1 speaker
+                vis_l_s = box_l + il_s
+                vis_w_s = max(1.0, box_w - il_s - ir_s)
+                vis_h_s = max(1.0, box_h - it_s - ib_s)
+                vis_cx_s = vis_l_s + vis_w_s * 0.5
 
-                pos_m_s = re.search(
+                pos_matches_s = re.findall(
                     r"object-position\s*:\s*(-?\d+(?:\.\d+)?)%\s+(-?\d+(?:\.\d+)?)%",
                     m_css,
                     flags=re.IGNORECASE,
                 )
-                pos_x_s = float(pos_m_s.group(1)) if pos_m_s else 50.0
+                pos_x_s = float(pos_matches_s[-1][0]) if pos_matches_s else 50.0
                 if (box_w / max(1.0, box_h)) >= sp_ar:
                     rw_s = box_w
                     ox_s = 0.0
@@ -3241,51 +4205,158 @@ def audit_film_dir(
                     rw_s = box_h * sp_ar
                     ox_s = (rw_s - box_w) * (pos_x_s / 100.0)
 
-                x_unscaled = box_l + ((eff_cx / 100.0) * rw_s - ox_s)
-                tx_px = 0.0
-                tx_m = re.search(r"translateX\(\s*(-?\d+(?:\.\d+)?)px\s*\)", m_css, flags=re.I)
-                if tx_m:
-                    tx_px += float(tx_m.group(1))
-                tx_pct_m = re.search(r"translateX\(\s*(-?\d+(?:\.\d+)?)%\s*\)", m_css, flags=re.I)
-                if tx_pct_m:
-                    tx_px += box_w * (float(tx_pct_m.group(1)) / 100.0)
-                tr2_m = re.search(r"(?<![A-Za-z-])translate\s*:\s*(-?\d+(?:\.\d+)?)px", m_css, flags=re.I)
-                if tr2_m:
-                    tx_px += float(tr2_m.group(1))
+                tx_px = resolve_max_tx_in_css(
+                    m_css,
+                    keyframes_map,
+                    box_w=box_w,
+                    ovr_tx_px=float(mc.get("ovr_tx_px") or 0.0),
+                )
+                if re.search(r"translate(?:X|3d)?\(\s*-50%", m_css, flags=re.I) and (
+                    re.search(r"(?:^|[;\s{])left\s*:\s*50%", m_css, flags=re.I)
+                    or parse_css_px(m_css, "left") == 540.0
+                ):
+                    tx_px = float(mc.get("ovr_tx_px") or 0.0)
 
                 ax_px = parse_css_px(m_css, "--fx-ax", 0.0) or 0.0
-                max_sc_s = resolve_max_scale_in_css(m_css, keyframes_map)
+                css_sc_s = resolve_max_scale_in_css(m_css, keyframes_map)
+                ovr_sc_s = float(mc.get("ovr_max_scale") or 1.0)
+                max_sc_s = max([css_sc_s, ovr_sc_s], key=lambda v: abs(v - 1.0))
                 pivot_x = box_l + box_w * 0.5 + ax_px
-                face_x_canvas = pivot_x + ((x_unscaled + tx_px) - pivot_x) * max_sc_s
-                head_half_w = max(145.0, min(250.0, sp_span_v * box_h * 0.17 * max_sc_s))
-                face_right_x = face_x_canvas + head_half_w
-                face_left_x = face_x_canvas - head_half_w
+
+                def _map_cx_to_canvas(cx_val: float) -> float:
+                    x_unsc = box_l + ((cx_val / 100.0) * rw_s - ox_s)
+                    return pivot_x + ((x_unsc + tx_px) - pivot_x) * max_sc_s
+
+                face_x_canvas = _map_cx_to_canvas(eff_cx)
+                face_x_min_canvas = _map_cx_to_canvas(cx_min_p)
+                face_x_max_canvas = _map_cx_to_canvas(cx_max_p)
+                face_w_canvas = (sp_fw_pct / 100.0) * rw_s * max_sc_s
+                head_half_w = max(125.0, min(260.0, max(face_w_canvas * 0.62, sp_span_v * box_h * 0.165 * max_sc_s)))
+                face_left_x = face_x_min_canvas - head_half_w
+                face_right_x = face_x_max_canvas + head_half_w
+
+                if max_sc_s > 1.065:
+                    overzoomed_faces.append(
+                        f"{mc['id']}@{mc['at']:.1f}s(scale={max_sc_s:.2f} > 1.06 上限)"
+                    )
+                elif sp_span_v > 0.36 and vis_h_s > 1650.0 and max_sc_s > 1.015:
+                    overzoomed_faces.append(
+                        f"{mc['id']}@{mc['at']:.1f}s(近景大头 span_v={sp_span_v:.2f}>0.36 仍叠 scale={max_sc_s:.2f}，须锁死 1.00 或切 3:4~4:5 舒适中景)"
+                    )
+                elif vis_h_s > 1650.0 and face_w_canvas > 450.0:
+                    overzoomed_faces.append(
+                        f"{mc['id']}@{mc['at']:.1f}s(满高裁切折算脸宽={face_w_canvas:.0f}px>450px 过大，须自动切换 L1-Comfort 居中 3:4~4:5 舒适中景 height=1350..1440px + 同源高斯虚化底)"
+                    )
+
                 speaker_focus_reports.append(
                     {
                         "id": mc["id"],
                         "at": mc["at"],
+                        "visible_box_w": round(vis_w_s, 1),
                         "face_cx_pct": round(eff_cx, 1),
+                        "face_cx_envelope_pct": [round(cx_min_p, 1), round(cx_max_p, 1)],
                         "object_pos_x_pct": round(pos_x_s, 1),
                         "max_scale": round(max_sc_s, 3),
                         "face_x_canvas_px": round(face_x_canvas, 1),
                         "face_span_x_px": [round(face_left_x), round(face_right_x)],
                     }
                 )
-                if face_x_canvas > 650.0 or face_right_x > 915.0 or face_x_canvas < 320.0 or face_left_x < 60.0:
+                is_offcenter = (
+                    (
+                        face_x_canvas < 492.0
+                        or face_x_canvas > 588.0
+                        or face_left_x < 120.0
+                        or face_right_x > 960.0
+                    )
+                    if vis_w_s >= 720.0
+                    else (
+                        face_x_canvas < 492.0
+                        or face_x_canvas > 588.0
+                        or abs(vis_cx_s - 540.0) > 6.0
+                    )
+                )
+                if is_offcenter:
                     offcenter_faces.append(
-                        f"{mc['id']}@{mc['at']:.1f}s(脸心 x={face_x_canvas:.0f}px, 右缘 x={face_right_x:.0f}px, object-position-x={pos_x_s:.0f}%, scale={max_sc_s:.2f})"
+                        f"{mc['id']}@{mc['at']:.1f}s(包络脸心 x={face_x_canvas:.0f}px, 左右包络=[{face_left_x:.0f}..{face_right_x:.0f}]px, object-position-x={pos_x_s:.1f}%, scale={max_sc_s:.2f})"
                     )
             if speaker_focus_reports:
                 details["speaker_horizontal_focus"] = speaker_focus_reports
+            if overzoomed_faces:
+                hard_failures.append(
+                    f"主讲人面部放大过大易出框：{', '.join(overzoomed_faces[:4])} —— 全屏口播二次缩放硬上限为 <=1.06(近景源片锁死 1.00 或自动降比采用居中 3:4~4:5 舒适中景 + 上下同源高斯虚化过渡)"
+                )
             if offcenter_faces:
                 hard_failures.append(
-                    f"主讲人近景水平跑偏出框：{', '.join(offcenter_faces[:4])} —— 人脸中心偏离安全居中带(脸心 x=320..650px 且右缘 <=915px)，易导致半张脸/眼镜撞入右侧点赞禁区(x>930px)或左缘裁切！请按 `probe-speaker-focus` 输出的 `recommended_object_position` 对齐居中"
+                    f"主讲人水平偏离 540px 中轴或摆动贴边出框：{', '.join(offcenter_faces[:4])} —— 逐镜人脸稳态中心必须落在 x=492..588px(对准 540px 中轴)且左右头缘距边 >=120px，若 16:9 原片摆动超宽请切换 L1-Comfort 居中 3:4~4:5 舒适中景"
                 )
+
+        # 3b-3. film.html Element Box Centering & Lower-Half Safezone Gate (<video>, <img>, <iframe>)
+        film_box_violations: list[str] = []
+        track_clip_groups: list[tuple[str, list[dict[str, Any]]]] = [
+            ("main-stage", main_clips),
+            ("overlays", overlay_clips),
+            ("cutout-fg", cutout_clips),
+            ("triptych", triptych_clips),
+            ("aux-track", [ax for ax in aux_visual_clips if ax not in triptych_clips]),
+        ]
+        for trk_lbl, grp_clips in track_clip_groups:
+            for fc in grp_clips:
+                f_css = merged_clip_css(fc)
+                raw_w_f = parse_css_px(f_css, "width")
+                raw_l_f = parse_css_px(f_css, "left")
+                raw_r_f = parse_css_px(f_css, "right")
+                box_w_f = (
+                    raw_w_f
+                    if raw_w_f is not None
+                    else ((1080.0 - raw_l_f - raw_r_f) if (raw_l_f is not None and raw_r_f is not None) else 1080.0)
+                )
+                box_h_f = parse_css_px(f_css, "height", 1920.0) or 1920.0
+                box_l_f = raw_l_f if raw_l_f is not None else 0.0
+                box_t_f = parse_css_px(f_css, "top", 0.0) or 0.0
+                has_ctx_f = bool(re.search(r"translate(?:X|3d)?\(\s*-50%", f_css, flags=re.I))
+                has_l50_f = bool(re.search(r"(?:^|[;\s{])left\s*:\s*50%", f_css, flags=re.I))
+                if has_ctx_f and (has_l50_f or raw_l_f == 540.0):
+                    box_l_f = 540.0 - box_w_f * 0.5
+                it_f, ir_f, ib_f, il_f = resolve_pip_steady_inset(f_css, keyframes_map, box_w_f, box_h_f)
+                vis_l_f = box_l_f + il_f
+                vis_w_f = max(1.0, box_w_f - il_f - ir_f)
+                vis_t_f = box_t_f + it_f
+                vis_h_f = max(1.0, box_h_f - it_f - ib_f)
+                vis_cx_f = vis_l_f + vis_w_f * 0.5
+
+                if (raw_w_f is not None and raw_w_f < 1060.0) or vis_w_f < 1060.0:
+                    if abs(vis_cx_f - 540.0) > 6.0:
+                        film_box_violations.append(
+                            f"#{trk_lbl} `{fc['id']}`@{fc['at']:.1f}s(left={vis_l_f:.0f}px, width={vis_w_f:.0f}px -> 中心 x={vis_cx_f:.0f}px，偏离 540px {vis_cx_f - 540.0:+.0f}px > ±6px)"
+                        )
+                    if (vis_t_f + vis_h_f) > 850.0 and vis_h_f < 1700.0:
+                        r_margin_f = 1080.0 - (vis_l_f + vis_w_f)
+                        if vis_l_f < 130.0 or r_margin_f < 130.0:
+                            film_box_violations.append(
+                                f"#{trk_lbl} `{fc['id']}`@{fc['at']:.1f}s(下半屏 y={vis_t_f:.0f}..{vis_t_f + vis_h_f:.0f}px 越出对称安全边距: left={vis_l_f:.0f}px, right={r_margin_f:.0f}px < 130px)"
+                            )
+                elif (
+                    raw_w_f is None
+                    and raw_l_f is not None
+                    and 16.0 <= raw_l_f <= 420.0
+                    and raw_r_f is None
+                    and not has_ctx_f
+                    and not has_l50_f
+                ):
+                    film_box_violations.append(
+                        f"#{trk_lbl} `{fc['id']}`@{fc['at']:.1f}s(单侧左锚定 left={raw_l_f:.0f}px 无对称 right/width)"
+                    )
+        if film_box_violations:
+            details["film_element_box_violations"] = film_box_violations
+            hard_failures.append(
+                f"film.html 轨道媒体/浮层外框水平偏置或越界：{'; '.join(film_box_violations[:5])} —— 凡 width<1060px 的有框视频/图片/浮层必须严格对齐 540px 中轴(偏差<=6px)，且下半屏(y+h>850px)双侧边距须 >=130px"
+            )
 
         # 3c. Main-stage pacing, effective shot merger, mid-sentence fake jump-cut & S04 topology craft
         if main_clips:
             main_clips.sort(key=lambda c: c["at"])
-            shot_count = len(main_clips)
+            fg_main_clips = [c for c in main_clips if not is_blurred_bed_clip(c)] or list(main_clips)
+            shot_count = len(fg_main_clips)
 
             def _clip_vis_height(mc_item: dict[str, Any]) -> float:
                 m_css_v = merged_clip_css(mc_item)
@@ -3296,7 +4367,7 @@ def audit_film_dir(
 
             # Merge contiguous same-source speaker clips with near-identical framing/scale (anti-fake-shot gaming)
             effective_shots: list[dict[str, Any]] = []
-            for mc_it in main_clips:
+            for mc_it in fg_main_clips:
                 mc_dur = mc_it["dur"] if mc_it["dur"] is not None else max(0.0, (mc_it["end"] or duration) - mc_it["at"])
                 mc_vh = _clip_vis_height(mc_it)
                 mc_sc = resolve_max_scale_in_css(merged_clip_css(mc_it), keyframes_map)
@@ -3308,8 +4379,8 @@ def audit_film_dir(
                     and effective_shots[-1]["last_clip"]["t_out"] is not None
                     and mc_it["t_in"] is not None
                     and abs(mc_it["t_in"] - effective_shots[-1]["last_clip"]["t_out"]) < 0.12
-                    and abs(mc_vh - effective_shots[-1]["vis_h"]) < 120.0
-                    and abs(mc_sc - effective_shots[-1]["max_sc"]) < 0.05
+                    and abs(mc_vh - effective_shots[-1]["vis_h"]) < 80.0
+                    and abs(mc_sc - effective_shots[-1]["max_sc"]) < 0.032
                 ):
                     effective_shots[-1]["dur"] += mc_dur
                     effective_shots[-1]["end"] = mc_it["end"] or (mc_it["at"] + mc_dur)
@@ -3338,7 +4409,7 @@ def audit_film_dir(
             details["asl_sec"] = round(asl, 2)
             details["max_shot_sec"] = round(max_shot, 2)
             details["max_speaker_shot_sec"] = round(max_spk_shot, 2)
-            cut_points = [c["at"] for c in main_clips[1:] if c["at"] > 0]
+            cut_points = [c["at"] for c in fg_main_clips[1:] if c["at"] > 0]
 
             asl_limit = STYLE_ASL_THRESHOLDS.get(style_slot, 7.0)
             if asl > asl_limit:
@@ -3348,7 +4419,7 @@ def audit_film_dir(
             max_spk_limit = STYLE_MAX_SPEAKER_SHOT_SEC.get(style_slot, 8.5)
             if max_spk_shot > max_spk_limit:
                 hard_failures.append(
-                    f"单镜口播拖沓超限 [{style_slot}]：最长连续同景别口播达 {max_spk_shot:.2f}s(> {max_spk_limit:.1f}s 硬上限)，须插入 B-roll/动态视觉舞台或做 >=1.12x 阶梯景别切换"
+                    f"单镜口播拖沓超限 [{style_slot}]：最长连续同景别口播达 {max_spk_shot:.2f}s(> {max_spk_limit:.1f}s 硬上限)，须插入 B-roll/动态视觉舞台、切换 L2 居中分栏或做 <=1.06 克制轻阶梯切(严禁 >1.06 大脸放大)"
                 )
             if style_slot == "v4":
                 if max_shot > 6.5:
@@ -3362,7 +4433,7 @@ def audit_film_dir(
 
             fake_mid_cuts: list[str] = []
             unmasked_jump_cuts: list[str] = []
-            for prev_c, next_c in zip(main_clips, main_clips[1:]):
+            for prev_c, next_c in zip(fg_main_clips, fg_main_clips[1:]):
                 if is_speaker_vid_clip(prev_c) and is_speaker_vid_clip(next_c):
                     # Continuous same-anim scale snap-back
                     if (
@@ -3423,7 +4494,7 @@ def audit_film_dir(
             l6_total_sec = 0.0
             l6_speaker_sec = 0.0
             consec_l6: list[str] = []
-            for mc_it in main_clips:
+            for mc_it in fg_main_clips:
                 mc_s = mc_it["at"]
                 mc_e = mc_it["end"] if mc_it["end"] is not None else min(duration, mc_s + (mc_it["dur"] or 3.0))
                 mc_d = max(0.0, mc_e - mc_s)
@@ -3638,6 +4709,11 @@ def audit_film_dir(
             v2 = max(0.0, min(1.0, (oy + box_h - ins_b) / max(1.0, rh)))
 
             pip_issues: list[str] = []
+            vis_cx_pip = vis_l + vis_w * 0.5
+            if abs(vis_cx_pip - 540.0) > 8.0:
+                pip_issues.append(
+                    f"画中画窗口水平偏置(可见中心 x={vis_cx_pip:.0f}px，偏离 540px 中轴 {vis_cx_pip - 540.0:+.0f}px > ±8px)，严禁放在左上角或偏置位置，必须严格对齐 540px 中轴"
+                )
             if v2 < 0.72:
                 pip_issues.append(f"纵向底部裁切过重(v2={v2:.1%} < 72%)，严重截断嘴巴/下巴")
             if v1 > 0.22:
@@ -3796,10 +4872,10 @@ def audit_film_dir(
                 "box": [round(x1), round(y1), round(x2), round(y2)],
                 "status": "ok",
             }
-            if x2 > 920.0 and y2 > 850.0 and y1 < 1500.0:
-                stk_rec["status"] = "right_zone_violation"
+            if (x1 < 135.0 or x2 > 945.0) and y2 > 850.0 and y1 < 1500.0:
+                stk_rec["status"] = "bilateral_safezone_violation"
                 hard_failures.append(
-                    f"stickers `{sc['id']}` (at={sc['at']:.2f}s) 侵入右侧平台按钮禁区(x>920, y=850..1500)"
+                    f"stickers `{sc['id']}` (at={sc['at']:.2f}s) 侵入下半屏双侧对称安全禁区(x={x1:.0f}..{x2:.0f} 越出 135..945px 对称安全带, y=850..1500)"
                 )
             active_unlowered = any(
                 cm["clip"]["at"] < sc_end - 0.05 and cm["end"] > sc["at"] + 0.05 and cm["is_unlowered"]
@@ -3857,6 +4933,72 @@ def audit_film_dir(
             hard_failures.append(
                 "违反零胶囊框字幕铁律(SUB1-SUB6)：`scenes/subtitles.html` 仍使用 `.pill / #sub` 实色或半透明背景底框，全风格一律改用无底框排印字幕"
             )
+        if re.search(r"text-align\s*:\s*left\b", sub_txt, flags=re.IGNORECASE) or not re.search(
+            r"text-align\s*:\s*center\b", sub_txt, flags=re.IGNORECASE
+        ):
+            hard_failures.append(
+                "字幕未水平居中违规(SUB1-SUB6)：`scenes/subtitles.html` 检测到 `text-align: left` 或缺少 `text-align: center`，全系字幕必须统一按 540px 中轴水平居中"
+            )
+        sub_body_m = re.search(r"<body\b[^>]*>([\s\S]*?)</body>", sub_txt, flags=re.IGNORECASE)
+        sub_body_html = sub_body_m.group(1) if sub_body_m else sub_txt
+        has_sub_bar = bool(
+            re.search(r'class=["\'][^"\']*\bbar\b', sub_body_html, flags=re.IGNORECASE)
+        )
+        for sub_sb in re.findall(r"<style\b[^>]*>([\s\S]*?)</style>", sub_txt, flags=re.IGNORECASE):
+            sub_sb_clean = re.sub(r"/\*[\s\S]*?\*/", "", sub_sb)
+            if re.search(r"\.bar\s*\{", sub_sb_clean, flags=re.IGNORECASE) or re.search(
+                r"border-left\s*:\s*[1-9]\d*(?:\.\d+)?px\s+solid", sub_sb_clean, flags=re.IGNORECASE
+            ):
+                has_sub_bar = True
+            for wm in re.finditer(r"(?:\.wrap|#wrap|\.sub-wrap)\s*\{([^}]*)\}", sub_sb_clean, flags=re.IGNORECASE):
+                wbody = wm.group(1)
+                wl_px = parse_css_px(wbody, "left")
+                wr_px = parse_css_px(wbody, "right")
+                ww_px = parse_css_px(wbody, "width")
+                has_w_ctx = bool(re.search(r"translate(?:X|3d)?\(\s*-50%", wbody, flags=re.I))
+                has_w_l50 = bool(re.search(r"(?:^|[;\s{])left\s*:\s*50%", wbody, flags=re.I))
+                if wl_px is not None and wr_px is not None and abs(wl_px - wr_px) > 4.0:
+                    hard_failures.append(
+                        f"字幕容器左右边距不对称(偏左/偏右)：`subtitles.html` `.wrap` left={wl_px:.0f}px vs right={wr_px:.0f}px(差值 {abs(wl_px - wr_px):.0f}px > 4px)，必须左右等距对称水平居中"
+                    )
+                elif wl_px is not None and wr_px is None and ww_px is not None and not has_w_ctx and not has_w_l50:
+                    w_cx = wl_px + ww_px * 0.5
+                    if abs(w_cx - 540.0) > 4.0:
+                        hard_failures.append(
+                            f"字幕容器水平中心偏置：`subtitles.html` `.wrap` left={wl_px:.0f}px, width={ww_px:.0f}px -> 中心 x={w_cx:.0f}px(偏离 540px 超过 ±4px)"
+                        )
+                elif (
+                    wl_px is not None
+                    and wl_px > 4.0
+                    and wr_px is None
+                    and ww_px is None
+                    and not has_w_ctx
+                    and not has_w_l50
+                    and not re.search(r"width\s*:\s*100%", wbody, flags=re.I)
+                ):
+                    hard_failures.append(
+                        f"字幕容器单侧左锚定违规：`subtitles.html` `.wrap` 仅设 left={wl_px:.0f}px 缺少对称 right/width"
+                    )
+            for any_m in re.finditer(r"[^{}]+\{([^}]*)\}", sub_sb_clean):
+                sub_pad = parse_css_padding_lr(any_m.group(1), 1080.0)
+                if sub_pad is not None and abs(sub_pad[0] - sub_pad[1]) > 4.0:
+                    hard_failures.append(
+                        f"字幕容器左右内边距不对称：`subtitles.html` padding-left={sub_pad[0]:.0f}px vs padding-right={sub_pad[1]:.0f}px(> 4px)"
+                    )
+                    break
+        for inl_sub_m in re.finditer(r'style=["\']([^"\']+)["\']', sub_body_html, flags=re.IGNORECASE):
+            inl_s = inl_sub_m.group(1)
+            if re.search(r"border-left\s*:\s*[1-9]\d*(?:\.\d+)?px\s+solid", inl_s, flags=re.I):
+                has_sub_bar = True
+            inl_pad = parse_css_padding_lr(inl_s, 1080.0)
+            if inl_pad is not None and abs(inl_pad[0] - inl_pad[1]) > 4.0:
+                hard_failures.append(
+                    f"字幕行内样式左右内边距不对称：`subtitles.html` padding-left={inl_pad[0]:.0f}px vs padding-right={inl_pad[1]:.0f}px(> 4px)"
+                )
+        if has_sub_bar:
+            hard_failures.append(
+                "字幕违规挂载左侧强调竖条 `.bar / border-left`：`subtitles.html` 严禁左竖条装饰破坏 540px 水平居中对称，须彻底移除"
+            )
         max_sub_fs = max(sub_font_sizes) if sub_font_sizes else None
         details["subtitle_max_font_px"] = max_sub_fs
         if max_sub_fs is not None:
@@ -3898,9 +5040,19 @@ def audit_film_dir(
             overlong_cues: list[str] = []
             comma_cues: list[str] = []
             punct_in_hl: list[str] = []
+            trailing_punct_cues: list[str] = []
             hl_cue_cnt = 0
             for cs, ce, ch in raw_cues_html:
                 ct = strip_html(ch)
+                ch_no_hang = re.sub(
+                    r'<span\b[^>]*class=["\'][^"\']*hang-punct[^"\']*["\'][^>]*>[\s\S]*?</span>',
+                    "",
+                    ch,
+                    flags=re.IGNORECASE,
+                )
+                ct_no_hang = strip_html(ch_no_hang).strip()
+                if ct_no_hang and re.search(r"[？?！!。，,：:；;]\s*$", ct_no_hang):
+                    trailing_punct_cues.append(f"{cs:.1f}s「{ct_no_hang}」")
                 net_len = len(cjk_only(ct))
                 if net_len > 15:
                     overlong_cues.append(f"{cs:.1f}s「{ct}」({net_len}字)")
@@ -3924,6 +5076,10 @@ def audit_film_dir(
             if punct_in_hl:
                 hard_failures.append(
                     f"字幕高亮标签内违规包裹标点符号: {', '.join(punct_in_hl[:4])}"
+                )
+            if trailing_punct_cues:
+                hard_failures.append(
+                    f"字幕句末裸标点左挤违规(SUB1-SUB6)：{', '.join(trailing_punct_cues[:4])} —— 居中字幕严禁句末裸露标点把整行汉字往左顶偏，须删净句末标点或包入 `<span class=\"hang-punct\">`"
                 )
             if len(raw_cues_html) >= 6 and (hl_cue_cnt / len(raw_cues_html)) > 0.50:
                 hard_failures.append(
@@ -3983,10 +5139,67 @@ def audit_film_dir(
                 )
 
     scenes_dir = film_dir / "scenes"
-    helper_scene_re = re.compile(
-        r"^(?:subtitles|base-bg|bridge|fx-.*|.*transition.*|.*glitch.*|.*wipe.*)\.html$",
-        re.IGNORECASE,
-    )
+    fx_trans_scene_names = {
+        Path(c["base_src"]).name.lower() for c in fx_trans_clips if c["tag"] == "iframe"
+    }
+    content_or_overlay_scene_names = {
+        Path(c["base_src"]).name.lower()
+        for c in (main_clips + overlay_clips + pip_clips + cutout_clips + sticker_clips + aux_visual_clips)
+        if c["tag"] == "iframe"
+    }
+    ambient_sec_scene_names: set[str] = set()
+    if film_html.exists():
+        ht_amb = film_html.read_text(encoding="utf-8", errors="replace")
+        for amb_m in re.finditer(
+            r'<section[^>]*id=["\'](?:vignette-grade|paper-backdrop)["\'][^>]*>(.*?)</section>',
+            ht_amb,
+            flags=re.IGNORECASE | re.DOTALL,
+        ):
+            for ac_i in parse_clips_in_section(amb_m.group(1)):
+                if ac_i["tag"] == "iframe":
+                    ambient_sec_scene_names.add(Path(ac_i["base_src"]).name.lower())
+
+    known_ambient_helpers = {
+        "subtitles.html",
+        "base-bg.html",
+        "bridge.html",
+        "vignette.html",
+        "fx-vignette.html",
+        "fx-vignette-soft.html",
+        "fx-dip-black.html",
+        "fx-dip-end.html",
+        "fx-flash.html",
+    }
+
+    def _is_pure_ambient_scene_file(sf_p: Path) -> bool:
+        if not sf_p.is_file():
+            return False
+        raw_t = sf_p.read_text(encoding="utf-8", errors="replace")
+        if _extract_scene_dual_text(raw_t).strip():
+            return False
+        b_m = re.search(r"<body\b[^>]*>([\s\S]*?)</body>", raw_t, flags=re.I)
+        b_h = b_m.group(1) if b_m else raw_t
+        b_ns = re.sub(r"<(script|style)\b[\s\S]*?</\1>", "", b_h, flags=re.I)
+        if re.search(r"<(?:img|video)\b", b_ns, flags=re.I):
+            return False
+        if re.search(r"border(?:-left|-right|-top|-bottom|-radius)?\s*:", raw_t, flags=re.I):
+            return False
+        return True
+
+    def _is_exempt_helper_scene(sf_p: Path) -> bool:
+        sn = sf_p.name.lower()
+        if sn == "subtitles.html":
+            return True
+        if sn in fx_trans_scene_names and sn not in content_or_overlay_scene_names:
+            return True
+        if (
+            sn not in content_or_overlay_scene_names
+            and (sn in ambient_sec_scene_names or sn in known_ambient_helpers)
+            and _is_pure_ambient_scene_file(sf_p)
+        ):
+            return True
+        return False
+
     main_stage_scene_names = {
         Path(c["base_src"]).name for c in main_clips if c["tag"] == "iframe"
     }
@@ -4026,7 +5239,7 @@ def audit_film_dir(
             if style_slot == "v4" and re.search(r"REC\s*[·•]|SPEAKER\s+CAM", txt):
                 fake_rec_files.append(sf.name)
 
-            if sf.suffix.lower() == ".html" and not helper_scene_re.match(sf.name):
+            if sf.suffix.lower() == ".html" and not _is_exempt_helper_scene(sf):
                 scene_assets: list[str] = []
                 for a, b in asset_ref_re.findall(txt):
                     raw_ref = (a or b).split("#", 1)[0]
@@ -4262,7 +5475,7 @@ def audit_film_dir(
             v4_max_fs = 0
             v4_card_scenes: list[str] = []
             for sf_v4 in sorted(scenes_dir.glob("*.html")):
-                if sf_v4.name == "subtitles.html" or helper_scene_re.match(sf_v4.name):
+                if sf_v4.name == "subtitles.html" or _is_exempt_helper_scene(sf_v4):
                     continue
                 t_v4 = sf_v4.read_text(encoding="utf-8", errors="replace")
                 fs_v4 = [int(x) for x in re.findall(r"font-size\s*:\s*(\d+)px", t_v4)]
@@ -4338,12 +5551,20 @@ def audit_film_dir(
                 sf_path = film_dir / ic["base_src"]
                 if not sf_path.is_file():
                     continue
-                if helper_scene_re.match(sf_path.name) or re.search(
+                if _is_exempt_helper_scene(sf_path) or re.search(
                     r"(?:outro|ending)", sf_path.name, flags=re.IGNORECASE
                 ):
                     continue
+                if trk_name == "overlays" and re.search(
+                    r"(?:brand-badge|masthead|ip-badge|watermark|logo-badge)",
+                    sf_path.name,
+                    flags=re.IGNORECASE,
+                ):
+                    b_vis = cjk_only(_extract_scene_dual_text(sf_path.read_text(encoding="utf-8", errors="replace")))
+                    if len(b_vis) <= 18:
+                        continue
                 c_dur = ic["dur"] if ic["dur"] is not None else max(0.0, duration - ic["at"])
-                if c_dur < 2.2:
+                if c_dur < 0.8:
                     continue
                 rep = analyze_scene_sync(
                     sf_path, ic["id"], trk_name, ic["at"], c_dur, parsed_cues_sync
@@ -4383,7 +5604,7 @@ def audit_film_dir(
             for sf in sorted(scenes_dir.iterdir()):
                 if sf.suffix.lower() != ".html" or sf.name == "subtitles.html":
                     continue
-                if helper_scene_re.match(sf.name) or re.search(r"(?:outro|ending)", sf.name, re.IGNORECASE):
+                if _is_exempt_helper_scene(sf) or re.search(r"(?:outro|ending)", sf.name, re.IGNORECASE):
                     continue
                 stxt = sf.read_text(encoding="utf-8", errors="replace")
                 body_part = stxt[stxt.lower().find("<body") :] if "<body" in stxt.lower() else stxt
@@ -4636,6 +5857,10 @@ def evaluate_portrait_bgr(bgr: Any, min_sym_override: float | None = None) -> di
         "has_face": True,
         "presence": round(presence, 2),
         "face_box_px": [round(fx), round(fy), round(fw), round(fh)],
+        "brow_cx_px": round(float(pts_orig[168, 0]), 1),
+        "brow_cx_pct": round(float(pts_orig[168, 0]) / max(1.0, float(w)) * 100.0, 2),
+        "face_width_pct": round(float(fw) / max(1.0, float(w)) * 100.0, 2),
+        "crown_top_px": round(max(0.0, float(fy - 0.18 * fh)), 1),
         "cheek_sym": round(cheek_sym, 3),
         "roll_deg": round(true_roll, 2),
         "pitch_ratio": round(pitch_ratio, 3),
@@ -4827,34 +6052,57 @@ def audit_covers(
                 f"封面缺失对应账号 IP 名 `{hf.name}`：顶部居中刊头微标必须印本槽位精确账号 IP 名「{expected_ip}」，严禁自编泛栏目名或漏印"
             )
 
-        # Overhead & horizontally centered cover title check (applies to ALL covers!)
+        # Upper-zone vertical centering + optical horizontal centering check (applies to ALL covers!)
         hf_low = hf.name.lower()
-        max_overhead_top = 520.0 if "xhs" in hf_low else (440.0 if "shipinhao" in hf_low else 620.0)
-        if not re.search(r"text-align\s*:\s*center", htxt, re.I):
+        is_douyin_cov = "douyin" in hf_low
+        max_overhead_top = 520.0 if "xhs" in hf_low else (440.0 if "shipinhao" in hf_low else 500.0)
+        if not re.search(r"text-align\s*:\s*center", htxt, re.I) or re.search(r"text-align\s*:\s*left", htxt, re.I):
             hard_failures.append(
-                f"封面字幕未水平居中 `{hf.name}`：未检测到 `text-align: center`，封面字幕必须置于人物头顶上方且水平居中"
+                f"封面字幕未水平居中 `{hf.name}`：未检测到 `text-align: center` 或存在 `text-align: left`，封面标题组必须严格水平居中"
             )
         if re.search(r"justify-content\s*:\s*(?:flex-)?end", htxt, re.I):
             hard_failures.append(
-                f"封面字幕 Flex 沉底违规 `{hf.name}`：检测到 `justify-content: flex-end`，封面字幕必须置于人物头顶上方水平居中"
+                f"封面字幕 Flex 沉底违规 `{hf.name}`：检测到 `justify-content: flex-end`，封面标题组必须在上部留白区内上下垂直居中"
             )
+        masthead_tops: list[float] = []
+        hero_tops: list[float] = []
+        has_flex_upper_center = bool(
+            re.search(
+                r"(?:header-zone|title-zone|top-zone|upper-zone|masthead-wrap)[^{]*\{[^}]*justify-content\s*:\s*center",
+                htxt,
+                re.I,
+            )
+        )
         for blk_m in re.finditer(r"([.#A-Za-z0-9_,\s-]+)\{([^}]*)\}", htxt):
             sel, css_b = blk_m.group(1), blk_m.group(2)
             bfs = parse_css_px(css_b, "font-size")
+            if re.search(r"masthead|kicker|ip-bar|brand-top", sel, re.I):
+                mtop = parse_css_px(css_b, "top")
+                if mtop is not None:
+                    masthead_tops.append(mtop)
             is_hero_title = (bfs is not None and bfs >= 84.0) or bool(
                 re.search(r"(?:main-?|cover-?|hero-?)title|headline", sel, re.I)
             )
             if is_hero_title:
+                hl_px = parse_css_px(css_b, "left")
+                hr_px = parse_css_px(css_b, "right")
+                if hl_px is not None and hl_px > 24.0 and hr_px is None and not re.search(r"translateX\(\s*-50%", css_b, re.I):
+                    hard_failures.append(
+                        f"封面主标题水平偏置 `{hf.name}`(`{sel.strip()}`)：检测到单侧 `left:{hl_px:.0f}px`，必须使用 `left:0; width:100%; text-align:center` 严格对称居中"
+                    )
                 if re.search(r"(?<![A-Za-z-])bottom\s*:\s*\d+(?:\.\d+)?px", css_b, re.I):
                     hard_failures.append(
-                        f"封面字幕沉底违规 `{hf.name}`(`{sel.strip()}`)：检测到 `bottom` 定位，封面字幕必须添加到人物头顶上方水平居中"
+                        f"封面字幕沉底违规 `{hf.name}`(`{sel.strip()}`)：检测到 `bottom` 定位，封面标题组必须在上部留白区内水平+垂直双居中"
                     )
                 for prop_n in ("top", "margin-top", "padding-top"):
                     btop = parse_css_px(css_b, prop_n)
-                    if btop is not None and btop > max_overhead_top:
-                        hard_failures.append(
-                            f"封面字幕位置过低 `{hf.name}`(`{sel.strip()}`)：`{prop_n}={btop:.0f}px` 落在中下半屏(> {max_overhead_top:.0f}px)，必须置于人物头顶上方水平居中"
-                        )
+                    if btop is not None:
+                        if prop_n == "top":
+                            hero_tops.append(btop)
+                        if btop > max_overhead_top:
+                            hard_failures.append(
+                                f"封面字幕位置过低 `{hf.name}`(`{sel.strip()}`)：`{prop_n}={btop:.0f}px` 偏下(> {max_overhead_top:.0f}px)，必须在上部留白区(y=0~头顶)内上下垂直居中"
+                            )
                 ty_m = re.search(
                     r"translate(?:Y\(\s*(\d+(?:\.\d+)?)px|(?:3d)?\([^,)]+,\s*(\d+(?:\.\d+)?)px)",
                     css_b,
@@ -4862,8 +6110,39 @@ def audit_covers(
                 )
                 if ty_m and float(ty_m.group(1) or ty_m.group(2)) > max_overhead_top:
                     hard_failures.append(
-                        f"封面字幕 translateY 下移违规 `{hf.name}`(`{sel.strip()}`)：大字标题被下推至中下半屏，必须置于人物头顶上方水平居中"
+                        f"封面字幕 translateY 下移违规 `{hf.name}`(`{sel.strip()}`)：大字标题被下推至中下半屏，必须在上部留白区内上下垂直居中"
                     )
+        if is_douyin_cov and not has_flex_upper_center:
+            min_upper_y = min(masthead_tops + hero_tops) if (masthead_tops or hero_tops) else None
+            if min_upper_y is not None and min_upper_y >= 225.0:
+                hard_failures.append(
+                    f"抖音 9:16 封面顶部留黑过大未垂直居中 `{hf.name}`：标题组起始 `top={min_upper_y:.0f}px`(>=225px) 造成顶部大片死黑且文字贴近头皮，请按整张 9:16 全图视觉居中，在 y=0 至人物头顶/画框顶留白区内上下垂直居中(约 y=115..455px)"
+                )
+
+        # Check bare trailing full-width punctuation on hero title lines (pushes Chinese glyphs left!)
+        body_for_title = h_body_m.group(1) if h_body_m else htxt
+        body_no_hang = re.sub(
+            r'<span\b[^>]*class=["\'][^"\']*hang-punct[^"\']*["\'][^>]*>[\s\S]*?</span>',
+            "",
+            body_for_title,
+            flags=re.I,
+        )
+        for hm_t in re.finditer(
+            r'<(?:h1|div)\b[^>]*class=["\'][^"\']*(?:hero-title|main-title|cover-title|headline)[^"\']*["\'][^>]*>([\s\S]*?)</(?:h1|div)>',
+            body_no_hang,
+            flags=re.I,
+        ):
+            inner_h = hm_t.group(1)
+            line_chunks = re.findall(r"<div\b[^>]*>([\s\S]*?)</div>", inner_h, flags=re.I) or re.split(
+                r"<br\s*/?>", inner_h, flags=re.I
+            )
+            for lchk in line_chunks:
+                ltxt = strip_html(lchk).strip()
+                if ltxt and re.search(r"[？?！!。，,：:；;]\s*$", ltxt):
+                    hard_failures.append(
+                        f"封面大标题句末裸标点左挤违规 `{hf.name}`：「{ltxt}」末尾裸写标点会把整行汉字往左顶偏 40~50px，请去除句末问号/感叹号或包入 `<span class=\"hang-punct\" style=\"position:absolute\">` 零占位悬挂标点"
+                    )
+                    break
         for inl_m in re.finditer(r'style=["\']([^"\']*)["\']', htxt, re.I):
             inl_css = inl_m.group(1)
             ifs = parse_css_px(inl_css, "font-size")
@@ -4955,6 +6234,16 @@ def audit_covers(
             portrait_checks[pf.name] = f_meta
             if f_meta.get("has_face"):
                 zoom_tiles.append(_crop_face_zoom_tile(bgr_cov, f_meta, pf.stem))
+                brow_pct = float(f_meta.get("brow_cx_pct") or 50.0)
+                fw_pct_cov = float(f_meta.get("face_width_pct") or 30.0)
+                if abs(brow_pct - 50.0) > 6.8:
+                    hard_failures.append(
+                        f"封面人像眉心偏离 50% 中轴线 `{pf.name}`：实测眉心位于横轴 {brow_pct:.1f}%(x={f_meta.get('brow_cx_px')}px，偏离正中 50% 超过 ±6.8%)，导致人像与上方居中标题错位偏左/偏右"
+                    )
+                if fw_pct_cov > 46.0:
+                    hard_failures.append(
+                        f"封面人像面部放大过大 `{pf.name}`：人脸宽度占画布宽 {fw_pct_cov:.1f}%(> 46%)，请适度缩小留出双肩呼吸空间"
+                    )
                 if not f_meta["passed"]:
                     hard_failures.append(
                         f"封面人物面庞神态违规 `{pf.name}`(得分 {f_meta['score']:.1f})：{'；'.join(f_meta['vetoes'])} —— 必须运行 `qc_video.py select-cover-frames` 选用正对镜头、端正平视、口唇自然舒展的高分帧"
@@ -5103,14 +6392,17 @@ def audit_rendered_frames_pixels(
     hard_failures: list[str],
     warnings: list[str],
 ) -> dict[str, Any]:
-    """Full-film 1fps streaming pixel scan (including v4!) + L3 void/topbar + PiP 50ms head/tail pixel liveness."""
+    """Full-film 1fps streaming pixel scan (including v4!) + X-axis symmetry + L3 void/topbar + PiP 50ms liveness."""
     if duration < 3.0:
         return {"skipped": True, "reason": "too_short"}
 
     tr_windows: list[tuple[float, float]] = []
     l3_midpoints: list[float] = []
     pip_liveness_targets: list[tuple[str, float, list[int]]] = []
+    graphic_windows: list[tuple[float, float, str]] = []
+    has_film_timeline = False
     if film_dir and (film_dir / "film.html").is_file():
+        has_film_timeline = True
         ht = (film_dir / "film.html").read_text(encoding="utf-8", errors="replace")
         css_rules_p: dict[str, str] = {}
         kf_map_p: dict[str, str] = {}
@@ -5119,6 +6411,19 @@ def audit_rendered_frames_pixels(
             sb_cl = re.sub(r"@keyframes\s+[A-Za-z0-9_-]+\s*\{(?:[^{}]|\{[^{}]*\})*\}", "", sb_p, flags=re.I)
             for cm_p in re.finditer(r"\.([A-Za-z0-9_-]+)\s*\{([^}]*)\}", sb_cl):
                 css_rules_p[cm_p.group(1)] = css_rules_p.get(cm_p.group(1), "") + ";" + cm_p.group(2)
+
+        spk_vids_p: set[str] = set()
+        vrefs_p = re.findall(
+            r'<video\b[^>]*src=["\']([^"\']+\.(?:mp4|mov|webm|mkv))(?:#[^"\']*)?["\']', ht, flags=re.I
+        )
+        vfreq_p: dict[str, int] = {}
+        for vr_p in vrefs_p:
+            bn_p = Path(vr_p).name.lower()
+            vfreq_p[bn_p] = vfreq_p.get(bn_p, 0) + 1
+        if vfreq_p:
+            dom_p = max(vfreq_p, key=vfreq_p.get)
+            if vfreq_p[dom_p] >= 2 or SPEAKER_VID_NAME_RE.search(dom_p):
+                spk_vids_p.add(dom_p)
 
         for tm in re.finditer(
             r'<section[^>]*id=["\'][^"\']*(?:transition|fx-trans)[^"\']*["\'][^>]*>(.*?)</section>',
@@ -5132,11 +6437,22 @@ def audit_rendered_frames_pixels(
         ms_m = re.search(r'<section[^>]*id=["\']main-stage["\'][^>]*>(.*?)</section>', ht, flags=re.I | re.S)
         if ms_m:
             for mc in parse_clips_in_section(ms_m.group(1)):
-                if mc["tag"] == "video":
-                    vh_px = parse_css_px(mc.get("style", ""), "height")
+                mc_e = mc["end"] if mc["end"] is not None else min(duration, mc["at"] + (mc["dur"] or 2.5))
+                m_css_mc = ";".join([css_rules_p.get(c, "") for c in mc.get("classes", [])] + [mc.get("style", "")])
+                if mc["tag"] == "iframe":
+                    if not re.search(r"outro-o4", Path(mc["base_src"]).name, flags=re.I):
+                        pad_g = 0.30 if (mc_e - mc["at"]) >= 1.4 else 0.08
+                        graphic_windows.append((mc["at"] + pad_g, mc_e - pad_g, mc["id"]))
+                elif mc["tag"] == "video":
+                    vh_px = parse_css_px(m_css_mc, "height")
+                    vw_px = parse_css_px(m_css_mc, "width", 1080.0) or 1080.0
                     if vh_px is not None and vh_px <= 960.0:
-                        mc_e = mc["end"] if mc["end"] is not None else (mc["at"] + (mc["dur"] or 2.5))
                         l3_midpoints.append(round((mc["at"] + mc_e) * 0.5, 2))
+                    bn_mc = Path(mc["base_src"]).name.lower()
+                    is_spk_mc = bn_mc in spk_vids_p or bool(SPEAKER_VID_NAME_RE.search(bn_mc))
+                    if vw_px < 1000.0 and not is_spk_mc:
+                        pad_g = 0.30 if (mc_e - mc["at"]) >= 1.4 else 0.08
+                        graphic_windows.append((mc["at"] + pad_g, mc_e - pad_g, mc["id"]))
         pip_m_p = re.search(r'<section[^>]*id=["\']speaker-pip["\'][^>]*>(.*?)</section>', ht, flags=re.I | re.S)
         if pip_m_p:
             for pc_p in parse_clips_in_section(pip_m_p.group(1)):
@@ -5173,6 +6489,13 @@ def audit_rendered_frames_pixels(
     if proc.returncode != 0 or len(proc.stdout) < f_sz:
         return {"skipped": True, "reason": "decode_failed"}
 
+    try:
+        import cv2 as _cv2_px  # type: ignore
+        import numpy as _np_px  # type: ignore
+    except Exception:
+        _cv2_px = None
+        _np_px = None
+
     n_secs = max(1, min(int(math.ceil(duration)), len(proc.stdout) // f_sz))
     effective_n = max(1, n_secs - 2)  # Exclude last 2s outro fade-to-black
     void_hits: list[str] = []
@@ -5182,19 +6505,18 @@ def audit_rendered_frames_pixels(
     cur_lb_run = 0
     max_lb_run = 0
 
+    graphic_x_samples: list[dict[str, Any]] = []
+    asymmetric_graphic_samples: list[dict[str, Any]] = []
+    sub_x_samples: list[dict[str, Any]] = []
+    asymmetric_sub_samples: list[dict[str, Any]] = []
+
     for sec_i in range(effective_n):
         t_val = sec_i + 0.5
         if any(ws <= t_val <= we for ws, we in tr_windows):
             cur_lb_run = 0
             continue
         buf = proc.stdout[sec_i * f_sz : (sec_i + 1) * f_sz]
-        # At 180x320 (1 row = 6px on 1080x1920):
-        # top_bar y=0..138px -> rows 0..23
-        # lb_top_matte y=0..420px -> rows 0..70
-        # lb_mid_strip y=468..900px -> rows 78..150
-        # upper_stage y=186..840px -> rows 31..140
-        # lower_stage y=882..1302px -> rows 147..217
-        # lb_bot_matte y=936..1440px -> rows 156..240
+        # At 180x320 (1 row = 6px, 1 col = 6px on 1080x1920):
         top_px = buf[0 : 23 * sw]
         lb_top = buf[0 : 70 * sw]
         lb_mid = buf[78 * sw : 150 * sw]
@@ -5241,6 +6563,86 @@ def audit_rendered_frames_pixels(
         if lower_mean < 28.0 and lower_dark_ratio > 0.72 and top_mean > 58.0 and top_std > 16.0:
             topbar_hits.append(f"t={t_val:.1f}s(顶栏 y<136px 亮度={top_mean:.0f}, 下半屏暗底={lower_mean:.0f})")
 
+        # B4: 1fps Horizontal Foreground X-Axis Symmetry Scan (y=160..1340px -> rows 27..223 & subtitle band y=1320..1560px -> rows 220..260)
+        if _np_px is not None:
+            arr_f = _np_px.frombuffer(buf, dtype=_np_px.uint8).reshape((sh, sw)).astype(_np_px.float32)
+            xs_px = (_np_px.arange(sw, dtype=_np_px.float32) + 0.5) * 6.0
+
+            matched_g_id: str | None = None
+            if has_film_timeline:
+                matched_g_id = next((gid for gs, ge, gid in graphic_windows if gs <= t_val <= ge), None)
+            else:
+                patch_chk = arr_f[27:223, :]
+                rim_std = 0.5 * (float(_np_px.std(patch_chk[:, 2:7])) + float(_np_px.std(patch_chk[:, 173:178])))
+                if not is_narrow_lb and rim_std < 12.5:
+                    matched_g_id = "auto-graphic"
+
+            if matched_g_id is not None:
+                # Subtitle band (y = 1320..1560px) sharp bright stroke edges on graphic scene background
+                sp = arr_f[220:260, :]
+                sdx = _np_px.maximum(0.0, _np_px.abs(sp[:, 1:] - sp[:, :-1]) - 22.0)
+                scol = _np_px.zeros(sw, dtype=_np_px.float32)
+                scol[:-1] += 0.5 * _np_px.sum(sdx * (sp[:, :-1] > 140.0), axis=0)
+                scol[1:] += 0.5 * _np_px.sum(sdx * (sp[:, 1:] > 140.0), axis=0)
+                scol[:2] = 0.0
+                scol[-2:] = 0.0
+                stot = float(_np_px.sum(scol))
+                if stot > 350.0:
+                    scdf = _np_px.cumsum(scol) / stot
+                    s_lm = round((int(_np_px.searchsorted(scdf, 0.05)) + 0.5) * 6.0, 1)
+                    s_rm = round(1080.0 - (int(_np_px.searchsorted(scdf, 0.95)) + 0.5) * 6.0, 1)
+                    s_xc = round(float(_np_px.sum(xs_px * scol) / stot), 1)
+                    s_rec = {
+                        "t": t_val,
+                        "clip_id": matched_g_id,
+                        "left_margin_px": s_lm,
+                        "right_margin_px": s_rm,
+                        "x_centroid_px": s_xc,
+                    }
+                    sub_x_samples.append(s_rec)
+                    if abs(s_rm - s_lm) > 60.0 and abs(s_xc - 540.0) > 48.0:
+                        asymmetric_sub_samples.append(s_rec)
+
+                patch = arr_f[27:223, :]  # y = 162..1338px
+                med_bg = _np_px.median(patch, axis=1, keepdims=True)
+                smooth_bg = (
+                    _cv2_px.GaussianBlur(patch, (31, 1), 10.0)
+                    if _cv2_px is not None
+                    else med_bg
+                )
+                fg_local = _np_px.maximum(0.0, _np_px.abs(patch - smooth_bg) - 8.0)
+                fg_med = _np_px.maximum(0.0, _np_px.abs(patch - med_bg) - 18.0) * (fg_local > 4.0)
+                dx = _np_px.zeros_like(patch)
+                gd = _np_px.maximum(0.0, _np_px.abs(patch[:, 1:] - patch[:, :-1]) - 6.0)
+                dx[:, :-1] += 0.5 * gd
+                dx[:, 1:] += 0.5 * gd
+                dy = _np_px.zeros_like(patch)
+                gdy = _np_px.maximum(0.0, _np_px.abs(patch[1:, :] - patch[:-1, :]) - 6.0)
+                dy[:-1, :] += 0.5 * gdy
+                dy[1:, :] += 0.5 * gdy
+                col_e = _np_px.sum(0.28 * fg_local + 0.17 * fg_med + 0.40 * dx + 0.15 * dy, axis=0)
+                col_e[:2] = 0.0
+                col_e[-2:] = 0.0
+                tot_e = float(_np_px.sum(col_e))
+                if tot_e >= 350.0:
+                    cdf = _np_px.cumsum(col_e) / tot_e
+                    c_l = int(_np_px.searchsorted(cdf, 0.05))
+                    c_r = int(_np_px.searchsorted(cdf, 0.95))
+                    left_m = round((c_l + 0.5) * 6.0, 1)
+                    right_m = round(1080.0 - (c_r + 0.5) * 6.0, 1)
+                    x_cent = round(float(_np_px.sum(xs_px * col_e) / tot_e), 1)
+                    g_rec = {
+                        "t": t_val,
+                        "clip_id": matched_g_id,
+                        "left_margin_px": left_m,
+                        "right_margin_px": right_m,
+                        "margin_diff_px": round(right_m - left_m, 1),
+                        "x_centroid_px": x_cent,
+                    }
+                    graphic_x_samples.append(g_rec)
+                    if abs(right_m - left_m) > 42.0 and abs(x_cent - 540.0) > 36.0:
+                        asymmetric_graphic_samples.append(g_rec)
+
     lb_ratio = len(letterbox_secs) / max(1, effective_n)
     mean_black_ratio = sum(black_ratios) / max(1, len(black_ratios))
     lb_run_limit = 7 if style_slot == "v4" else 5
@@ -5262,6 +6664,47 @@ def audit_rendered_frames_pixels(
         hard_failures.append(
             f"成片分屏视频侵入顶部状态栏禁区：{'; '.join(topbar_hits[:3])} —— L3 上分屏视频未下移避让顶部 y<180px 状态栏/灵动岛禁区"
         )
+
+    if len(asymmetric_graphic_samples) >= 2:
+        desc_asym = "; ".join(
+            f"t={s['t']:.1f}s[{s['clip_id']}](L={s['left_margin_px']:.0f}px vs R={s['right_margin_px']:.0f}px, 重心x={s['x_centroid_px']:.0f}px)"
+            for s in asymmetric_graphic_samples[:4]
+        )
+        hard_failures.append(
+            f"成片像素级横向左偏/右偏失衡(共 {len(asymmetric_graphic_samples)}/{len(graphic_x_samples)} 帧图文画面持续失衡)：{desc_asym} —— 图文帧左右有效边缘差 |Right-Left|>42px 且水平重心偏离 540px >36px，必须将内外层卡片、标题与 Canvas 元素统一按 x=540px 左右对称水平居中"
+        )
+
+    sub_asym_ratio = len(asymmetric_sub_samples) / max(1, len(sub_x_samples))
+    if len(asymmetric_sub_samples) >= 3 and sub_asym_ratio >= 0.45:
+        s0 = asymmetric_sub_samples[0]
+        hard_failures.append(
+            f"成片像素级字幕带(y=1320..1560px)横向左偏失衡：{len(asymmetric_sub_samples)}/{len(sub_x_samples)}({sub_asym_ratio:.0%}) 帧字幕显著偏离 540px 中轴(如 t={s0['t']:.1f}s L={s0['left_margin_px']:.0f}px vs R={s0['right_margin_px']:.0f}px, 重心x={s0['x_centroid_px']:.0f}px)"
+        )
+
+    pixel_x_symmetry = {
+        "graphic_frames_evaluated": len(graphic_x_samples),
+        "asymmetric_graphic_frame_count": len(asymmetric_graphic_samples),
+        "mean_left_margin_px": (
+            round(sum(x["left_margin_px"] for x in graphic_x_samples) / len(graphic_x_samples), 1)
+            if graphic_x_samples
+            else None
+        ),
+        "mean_right_margin_px": (
+            round(sum(x["right_margin_px"] for x in graphic_x_samples) / len(graphic_x_samples), 1)
+            if graphic_x_samples
+            else None
+        ),
+        "mean_x_centroid_px": (
+            round(sum(x["x_centroid_px"] for x in graphic_x_samples) / len(graphic_x_samples), 1)
+            if graphic_x_samples
+            else None
+        ),
+        "asymmetric_graphic_samples": asymmetric_graphic_samples[:8],
+        "subtitle_band_evaluated": len(sub_x_samples),
+        "subtitle_band_asymmetric_count": len(asymmetric_sub_samples),
+        "passed": len(asymmetric_graphic_samples) < 2
+        and not (len(asymmetric_sub_samples) >= 3 and sub_asym_ratio >= 0.45),
+    }
 
     # 2) Speaker-PiP 50ms head/tail pixel liveness check (catches premature avatar vanish leaving empty ring!)
     pip_dead_hits: list[str] = []
@@ -5311,6 +6754,399 @@ def audit_rendered_frames_pixels(
         "void_hits": void_hits,
         "topbar_hits": topbar_hits,
         "pip_dead_hits": pip_dead_hits,
+        "pixel_x_symmetry": pixel_x_symmetry,
+    }
+
+
+def audit_rendered_speaker_faces(
+    video: Path,
+    duration: float,
+    film_dir: Path | None,
+    hard_failures: list[str],
+    warnings: list[str],
+    face_sheet_out: Path | None = None,
+) -> dict[str, Any]:
+    """Sample midpoint frames of active speaker & speaker-pip shots from rendered MP4 and audit 3D FaceMesh brow_cx_pct."""
+    models = _get_face_models()
+    if models is None or duration < 1.0:
+        return {"skipped": True, "reason": "models_unavailable_or_short"}
+
+    try:
+        import cv2  # type: ignore
+        import numpy as np  # type: ignore
+    except Exception:
+        return {"skipped": True, "reason": "cv2_unavailable"}
+
+    # Each target: (kind, clip_id, t_mid, pip_vbox_or_None, s_start, s_end)
+    # kind in {"stage", "pip", "auto"}
+    stage_targets: list[tuple[str, str, float, list[int] | None, float, float]] = []
+    pip_targets: list[tuple[str, str, float, list[int] | None, float, float]] = []
+    tr_wins: list[tuple[float, float]] = []
+
+    if film_dir and (film_dir / "film.html").is_file():
+        ht = (film_dir / "film.html").read_text(encoding="utf-8", errors="replace")
+        css_r: dict[str, str] = {}
+        kf_r: dict[str, str] = {}
+        for sb in re.findall(r"<style\b[^>]*>([\s\S]*?)</style>", ht, flags=re.I):
+            kf_r.update(extract_keyframes_blocks(sb))
+            sb_c = re.sub(r"@keyframes\s+[A-Za-z0-9_-]+\s*\{(?:[^{}]|\{[^{}]*\})*\}", "", sb, flags=re.I)
+            for cm in re.finditer(r"\.([A-Za-z0-9_-]+)\s*\{([^}]*)\}", sb_c):
+                css_r[cm.group(1)] = css_r.get(cm.group(1), "") + ";" + cm.group(2)
+
+        for tm in re.finditer(
+            r'<section[^>]*id=["\'][^"\']*(?:transition|fx-trans)[^"\']*["\'][^>]*>(.*?)</section>',
+            ht,
+            flags=re.I | re.S,
+        ):
+            for tc in parse_clips_in_section(tm.group(1)):
+                ts = tc["at"]
+                te = tc["end"] if tc["end"] is not None else (ts + 0.5)
+                tr_wins.append((ts - 0.10, te + 0.10))
+
+        spk_names: set[str] = set()
+        vrefs = re.findall(r'<video\b[^>]*src=["\']([^"\']+\.(?:mp4|mov|webm|mkv))(?:#[^"\']*)?["\']', ht, flags=re.I)
+        vfreq: dict[str, int] = {}
+        for vr in vrefs:
+            bn = Path(vr).name.lower()
+            vfreq[bn] = vfreq.get(bn, 0) + 1
+        if vfreq:
+            dom = max(vfreq, key=vfreq.get)
+            if vfreq[dom] >= 2 or SPEAKER_VID_NAME_RE.search(dom):
+                spk_names.add(dom)
+
+        def _mcss(c: dict[str, Any]) -> str:
+            return ";".join([css_r.get(cl, "") for cl in c.get("classes", [])] + [c.get("style", "")])
+
+        cut_c: list[dict[str, Any]] = []
+        for cm_s in re.finditer(r'<section[^>]*id=["\'][^"\']*cutout[^"\']*["\'][^>]*>(.*?)</section>', ht, re.I | re.S):
+            cut_c.extend(parse_clips_in_section(cm_s.group(1)))
+        ms_m = re.search(r'<section[^>]*id=["\']main-stage["\'][^>]*>(.*?)</section>', ht, re.I | re.S)
+        main_c = parse_clips_in_section(ms_m.group(1)) if ms_m else []
+        pip_m = re.search(r'<section[^>]*id=["\']speaker-pip["\'][^>]*>(.*?)</section>', ht, re.I | re.S)
+        pip_c = parse_clips_in_section(pip_m.group(1)) if pip_m else []
+
+        for pc in cut_c + pip_c:
+            if pc["tag"] == "video":
+                spk_names.add(Path(pc["base_src"]).name.lower())
+
+        raw_stage_cands: list[tuple[str, float, float, float]] = []
+        # Prefer cutout foreground first, then fullscreen / L1-Comfort main-stage speaker shots
+        for sc in cut_c + main_c:
+            if sc["tag"] != "video":
+                continue
+            bn = Path(sc["base_src"]).name.lower()
+            if bn not in spk_names and not SPEAKER_VID_NAME_RE.search(bn):
+                continue
+            mc_s = _mcss(sc)
+            if re.search(r"blur\(\s*(?:[89]|[1-9]\d+(?:\.\d+)?)px", mc_s, flags=re.I):
+                continue
+            bw = parse_css_px(mc_s, "width", 1080.0) or 1080.0
+            bh = parse_css_px(mc_s, "height", 1920.0) or 1920.0
+            it, ir, ib, il = resolve_pip_steady_inset(mc_s, kf_r, bw, bh)
+            vis_w = bw - il - ir
+            vis_h = bh - it - ib
+            # Fullscreen, L1-Comfort (3:4..4:5), or #cutout-fg speaker shots (vis_w >= 720, vis_h >= 900)
+            if vis_w < 720.0 or vis_h < 900.0:
+                continue
+            s_start = float(sc["at"])
+            s_end = float(sc["end"] if sc["end"] is not None else min(duration, s_start + (sc["dur"] or 3.0)))
+            if (s_end - s_start) < 0.45:
+                continue
+            t_mid = round(min(max(0.18, 0.5 * (s_start + s_end)), max(0.18, duration - 0.25)), 2)
+            if any(ws <= t_mid <= we for ws, we in tr_wins):
+                continue
+            if any(abs(t_mid - prev_t) < 0.35 for _, prev_t, _, _ in raw_stage_cands):
+                continue
+            raw_stage_cands.append((sc["id"], t_mid, s_start, s_end))
+
+        raw_stage_cands.sort(key=lambda x: x[1])
+        if len(raw_stage_cands) > 12:
+            picked_st = [
+                raw_stage_cands[int(round(i * (len(raw_stage_cands) - 1) / 11.0))]
+                for i in range(12)
+            ]
+        else:
+            picked_st = raw_stage_cands
+        for cid, tm_v, s0_v, s1_v in picked_st:
+            stage_targets.append(("stage", cid, tm_v, None, s0_v, s1_v))
+
+        raw_pip_cands: list[tuple[str, float, list[int], float, float]] = []
+        for pc in pip_c:
+            if pc["tag"] != "video":
+                continue
+            p_start = float(pc["at"])
+            p_end = float(pc["end"] if pc["end"] is not None else min(duration, p_start + (pc["dur"] or 3.0)))
+            if (p_end - p_start) < 0.40:
+                continue
+            t_mid = round(min(max(0.18, 0.5 * (p_start + p_end)), max(0.18, duration - 0.25)), 2)
+            mc_p = _mcss(pc)
+            bl = parse_css_px(mc_p, "left", 0.0) or 0.0
+            bt = parse_css_px(mc_p, "top", 0.0) or 0.0
+            bw = parse_css_px(mc_p, "width", 1080.0) or 1080.0
+            bh = parse_css_px(mc_p, "height", 1920.0) or 1920.0
+            if re.search(r"translate(?:X|3d)?\(\s*-50%", mc_p, flags=re.I) and (
+                re.search(r"(?:^|[;\s{])left\s*:\s*50%", mc_p, flags=re.I) or bl == 540.0
+            ):
+                bl = 540.0 - bw * 0.5
+            it, ir, ib, il = resolve_pip_steady_inset(mc_p, kf_r, bw, bh)
+            vbox = [
+                int(round(bl + il)),
+                int(round(bt + it)),
+                int(round(max(48.0, bw - il - ir))),
+                int(round(max(48.0, bh - it - ib))),
+            ]
+            raw_pip_cands.append((pc["id"], t_mid, vbox, p_start, p_end))
+        for cid, tm_v, vb, p0_v, p1_v in raw_pip_cands[:6]:
+            pip_targets.append(("pip", cid, tm_v, vb, p0_v, p1_v))
+    else:
+        n_auto = min(12, max(3, int(round(duration / 6.0))))
+        for i in range(n_auto):
+            tm_v = round(duration * (0.08 + 0.82 * (i / max(1, n_auto - 1))), 2)
+            stage_targets.append(("auto", f"sample-{i+1:02d}", tm_v, None, max(0.0, tm_v - 0.5), min(duration, tm_v + 0.5)))
+
+    all_targets = stage_targets + pip_targets
+    if not all_targets:
+        return {"evaluated_shots": 0, "shots": [], "passed": True}
+
+    def _decode_single_frame_bgr(ts_sec: float) -> Any | None:
+        pr = run_cmd_bytes(
+            [
+                "ffmpeg",
+                "-nostdin",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-ss",
+                f"{ts_sec:.2f}",
+                "-i",
+                str(video),
+                "-vf",
+                "scale=1080:1920,format=bgr24",
+                "-frames:v",
+                "1",
+                "-f",
+                "rawvideo",
+                "-",
+            ]
+        )
+        if pr.returncode != 0 or len(pr.stdout) < 1080 * 1920 * 3:
+            return None
+        return np.frombuffer(pr.stdout[: 1080 * 1920 * 3], dtype=np.uint8).reshape((1920, 1080, 3)).copy()
+
+    f_cmd = ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error"]
+    for _, _, tm_v, _, _, _ in all_targets:
+        f_cmd += ["-ss", f"{tm_v:.2f}", "-i", str(video)]
+    n_t = len(all_targets)
+    vf_p = [f"[{i}:v]scale=1080:1920,format=bgr24[sf{i}]" for i in range(n_t)]
+    if n_t == 1:
+        f_map = "[sf0]"
+    else:
+        vf_p.append(f"{''.join(f'[sf{i}]' for i in range(n_t))}vstack=inputs={n_t}[sfout]")
+        f_map = "[sfout]"
+    f_cmd += ["-filter_complex", ";".join(vf_p), "-map", f_map, "-frames:v", "1", "-f", "rawvideo", "-"]
+    proc_f = run_cmd_bytes(f_cmd)
+    frame_bytes = 1080 * 1920 * 3
+    if proc_f.returncode != 0 or len(proc_f.stdout) < frame_bytes:
+        return {"skipped": True, "reason": "frame_extract_failed"}
+
+    avail = min(n_t, len(proc_f.stdout) // frame_bytes)
+    shot_evals: list[dict[str, Any]] = []
+    offcenter_stage: list[str] = []
+    overwide_stage: list[str] = []
+    offcenter_pip: list[str] = []
+    tiles: list[Any] = []
+
+    for idx in range(avail):
+        kind, cid, tm_v, vbox, s0_v, s1_v = all_targets[idx]
+        bgr = (
+            np.frombuffer(proc_f.stdout[idx * frame_bytes : (idx + 1) * frame_bytes], dtype=np.uint8)
+            .reshape((1920, 1080, 3))
+            .copy()
+        )
+        if kind == "pip" and vbox is not None:
+            vx, vy, vw_b, vh_b = vbox
+            px1 = max(0, vx - 36)
+            py1 = max(0, vy - 36)
+            px2 = min(1080, vx + vw_b + 36)
+            py2 = min(1920, vy + vh_b + 36)
+            sub_bgr = bgr[py1:py2, px1:px2]
+            up_sc = 2.0 if (px2 - px1) < 260 else 1.0
+            det_in = (
+                cv2.resize(sub_bgr, (int(round((px2 - px1) * up_sc)), int(round((py2 - py1) * up_sc))))
+                if up_sc > 1.0
+                else sub_bgr
+            )
+            ev = evaluate_portrait_bgr(det_in, min_sym_override=0.0)
+            if not ev or not ev.get("has_face"):
+                shot_evals.append({"id": cid, "kind": "pip", "t": tm_v, "has_face": False})
+                continue
+            canvas_brow_px = round(px1 + float(ev["brow_cx_px"]) / up_sc, 1)
+            canvas_brow_pct = round(canvas_brow_px / 1080.0 * 100.0, 2)
+            fb_p = ev["face_box_px"]
+            canvas_fbox = [
+                round(px1 + fb_p[0] / up_sc),
+                round(py1 + fb_p[1] / up_sc),
+                round(fb_p[2] / up_sc),
+                round(fb_p[3] / up_sc),
+            ]
+            canvas_fw_pct = round(canvas_fbox[2] / 1080.0 * 100.0, 2)
+            ok_pip = abs(canvas_brow_px - 540.0) <= 24.0
+            if not ok_pip:
+                offcenter_pip.append(
+                    f"{cid}@{tm_v:.1f}s(PiP眉心 x={canvas_brow_px:.0f}px，偏离 540px {canvas_brow_px - 540.0:+.0f}px > ±24px)"
+                )
+            shot_evals.append(
+                {
+                    "id": cid,
+                    "kind": "pip",
+                    "t": tm_v,
+                    "has_face": True,
+                    "brow_cx_px": canvas_brow_px,
+                    "brow_cx_pct": canvas_brow_pct,
+                    "face_width_pct": canvas_fw_pct,
+                    "passed_centering": ok_pip,
+                }
+            )
+            bgr_vis = bgr.copy()
+            cv2.line(bgr_vis, (540, 0), (540, 1919), (255, 255, 0), 2, cv2.LINE_AA)
+            meta_tile = {
+                **ev,
+                "face_box_px": canvas_fbox,
+                "passed": ok_pip,
+            }
+            tile = _crop_face_zoom_tile(bgr_vis, meta_tile, f"PiP {cid}@{tm_v:.1f}s")
+            th_t, tw_t = tile.shape[:2]
+            hdr_roi = tile[4 : min(36, th_t), 4 : max(5, tw_t - 4)]
+            hdr_roi[:] = (hdr_roi.astype(np.float32) * 0.38).astype(np.uint8)
+            cv2.putText(
+                tile,
+                f"brow={canvas_brow_px:.0f}px({canvas_brow_pct:.1f}%)",
+                (12, 28),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.54,
+                (255, 255, 0) if ok_pip else (70, 90, 255),
+                2,
+                cv2.LINE_AA,
+            )
+            tiles.append(tile)
+        else:
+            ev = evaluate_portrait_bgr(bgr, min_sym_override=0.0)
+            shot_dur_v = max(0.0, s1_v - s0_v)
+            need_multi = (
+                kind == "stage"
+                and shot_dur_v >= 1.6
+                and (
+                    not ev
+                    or not ev.get("has_face")
+                    or abs(float(ev["brow_cx_pct"]) - 50.0) > 4.8
+                    or float(ev["face_width_pct"]) > 46.0
+                )
+            )
+            if need_multi:
+                multi_obs: list[tuple[float, dict[str, Any], Any]] = []
+                if ev and ev.get("has_face"):
+                    multi_obs.append((tm_v, ev, bgr))
+                for frac in (0.28, 0.72):
+                    tq = round(min(max(0.18, s0_v + frac * shot_dur_v), max(0.18, duration - 0.25)), 2)
+                    if abs(tq - tm_v) < 0.15 or any(ws <= tq <= we for ws, we in tr_wins):
+                        continue
+                    bgr_q = _decode_single_frame_bgr(tq)
+                    if bgr_q is not None:
+                        ev_q = evaluate_portrait_bgr(bgr_q, min_sym_override=0.0)
+                        if ev_q and ev_q.get("has_face"):
+                            multi_obs.append((tq, ev_q, bgr_q))
+                if multi_obs:
+                    multi_obs.sort(key=lambda item: float(item[1]["brow_cx_pct"]))
+                    med_idx = len(multi_obs) // 2
+                    tm_v, ev, bgr = multi_obs[med_idx]
+                    sorted_fws = sorted(float(item[1]["face_width_pct"]) for item in multi_obs)
+                    ev = {**ev, "face_width_pct": sorted_fws[len(sorted_fws) // 2]}
+
+            if not ev or not ev.get("has_face"):
+                if kind == "stage":
+                    shot_evals.append({"id": cid, "kind": kind, "t": tm_v, "has_face": False})
+                continue
+            brow_px = float(ev["brow_cx_px"])
+            brow_pct = float(ev["brow_cx_pct"])
+            fw_pct = float(ev["face_width_pct"])
+            if kind == "auto" and fw_pct < 14.0:
+                continue
+            ok_cx = abs(brow_pct - 50.0) <= 4.8
+            ok_fw = fw_pct <= 46.0
+            if not ok_cx:
+                offcenter_stage.append(
+                    f"{cid}@{tm_v:.1f}s(眉心 {brow_pct:.1f}% / x={brow_px:.0f}px，偏离 50% 中轴 {brow_pct - 50.0:+.1f}% > ±4.8%)"
+                )
+            if not ok_fw:
+                overwide_stage.append(
+                    f"{cid}@{tm_v:.1f}s(脸宽占比 {fw_pct:.1f}% > 46.0%)"
+                )
+            shot_evals.append(
+                {
+                    "id": cid,
+                    "kind": kind,
+                    "t": tm_v,
+                    "has_face": True,
+                    "brow_cx_px": brow_px,
+                    "brow_cx_pct": brow_pct,
+                    "face_width_pct": fw_pct,
+                    "passed_centering": ok_cx and ok_fw,
+                }
+            )
+            bgr_vis = bgr.copy()
+            cv2.line(bgr_vis, (540, 0), (540, 1919), (255, 255, 0), 3, cv2.LINE_AA)
+            meta_tile = {**ev, "passed": ok_cx and ok_fw}
+            tile = _crop_face_zoom_tile(bgr_vis, meta_tile, f"{cid}@{tm_v:.1f}s")
+            th_t, tw_t = tile.shape[:2]
+            hdr_roi = tile[4 : min(36, th_t), 4 : max(5, tw_t - 4)]
+            hdr_roi[:] = (hdr_roi.astype(np.float32) * 0.38).astype(np.uint8)
+            cv2.putText(
+                tile,
+                f"brow={brow_px:.0f}px({brow_pct:.1f}%) fw={fw_pct:.1f}%",
+                (12, 28),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.50,
+                (255, 255, 0) if (ok_cx and ok_fw) else (70, 90, 255),
+                2,
+                cv2.LINE_AA,
+            )
+            tiles.append(tile)
+
+    if offcenter_stage:
+        hard_failures.append(
+            f"成片 MP4 实测人物眉心偏离 50%(540px) 中轴线：{'; '.join(offcenter_stage[:4])} —— 3D FaceMesh 实测全屏/中景口播眉心偏离超过 ±4.8%(±52px)，必须运行 `probe-speaker-focus` 按逐镜包络动态校准 `object-position-x`"
+        )
+    if overwide_stage:
+        hard_failures.append(
+            f"成片 MP4 实测人物面部放大过大：{'; '.join(overwide_stage[:4])} —— 3D FaceMesh 实测人脸宽度占比超过 46.0% 上限，须限制 scale<=1.06 或切换 L1-Comfort 居中 3:4~4:5 舒适中景"
+        )
+    if offcenter_pip:
+        hard_failures.append(
+            f"成片 MP4 实测 speaker-pip 画中画眉心偏置：{'; '.join(offcenter_pip[:4])} —— 画中画人脸眉心偏离 540px 超过 ±24px"
+        )
+
+    sheet_rel: str | None = None
+    if tiles and face_sheet_out is not None:
+        face_sheet_out.parent.mkdir(parents=True, exist_ok=True)
+        cols = min(4, len(tiles))
+        pad_n = (cols - (len(tiles) % cols)) % cols
+        for _ in range(pad_n):
+            tiles.append(np.zeros((480, 420, 3), dtype=np.uint8))
+        rows_im = [np.hstack(tiles[r : r + cols]) for r in range(0, len(tiles), cols)]
+        sheet_im = np.vstack(rows_im) if len(rows_im) > 1 else rows_im[0]
+        ok_enc, enc_buf = cv2.imencode(".png", sheet_im)
+        if ok_enc:
+            face_sheet_out.write_bytes(enc_buf.tobytes())
+            sheet_rel = rel_path(face_sheet_out)
+
+    return {
+        "evaluated_shots": len(shot_evals),
+        "offcenter_stage_count": len(offcenter_stage),
+        "overwide_stage_count": len(overwide_stage),
+        "offcenter_pip_count": len(offcenter_pip),
+        "speaker_faces_sheet": sheet_rel,
+        "shots": shot_evals,
+        "passed": not (offcenter_stage or overwide_stage or offcenter_pip),
     }
 
 
@@ -5443,8 +7279,8 @@ def cmd_select_cover_frames(args: argparse.Namespace) -> int:
     p90_sym = float(np.percentile(syms, 90))
     p75_sym = float(np.percentile(syms, 75))
     has_frontal_turns = p90_sym >= 0.65
-    select_min_sym = max(0.58, min(0.68, p75_sym)) if has_frontal_turns else max(0.42, float(np.percentile(syms, 72)))
-    audit_min_sym = 0.56 if has_frontal_turns else round(max(0.40, select_min_sym - 0.04), 2)
+    select_min_sym = max(0.58, min(0.68, p75_sym)) if has_frontal_turns else max(0.30, float(np.percentile(syms, 72)))
+    audit_min_sym = 0.56 if has_frontal_turns else round(max(0.27, select_min_sym - 0.04), 2)
     min_ear_adapt = max(0.185, min(0.212, float(np.percentile(ears, 40))))
     min_lip_adapt = max(0.45, min(0.485, float(np.percentile(lips, 14))))
 
@@ -5470,7 +7306,7 @@ def cmd_select_cover_frames(args: argparse.Namespace) -> int:
             qualified.append(ev)
 
     if len(qualified) < 18:
-        relax_sym = max(0.565 if has_frontal_turns else 0.40, select_min_sym - 0.04)
+        relax_sym = max(0.565 if has_frontal_turns else 0.28, select_min_sym - 0.04)
         qualified = []
         for ev in raw_evals:
             if (
@@ -5489,6 +7325,16 @@ def cmd_select_cover_frames(args: argparse.Namespace) -> int:
                 and ev["hand_intrusion"] <= 0.22
             ):
                 steady_bonus = max(0.0, 4.0 * (1.0 - min(1.0, ev["motion_diff"] / 9.0)))
+                ev["rank_score"] = round(ev["score"] + steady_bonus, 2)
+                qualified.append(ev)
+
+    if len(qualified) < 15:
+        seen_fidxs = {q["frame_idx"] for q in qualified}
+        for ev in raw_evals:
+            if ev["frame_idx"] in seen_fidxs:
+                continue
+            if ev.get("passed") and ev["cheek_sym"] >= audit_min_sym:
+                steady_bonus = max(0.0, 3.5 * (1.0 - min(1.0, ev["motion_diff"] / 9.0)))
                 ev["rank_score"] = round(ev["score"] + steady_bonus, 2)
                 qualified.append(ev)
 
@@ -5591,6 +7437,9 @@ def cmd_select_cover_frames(args: argparse.Namespace) -> int:
 
     # Pre-allocate orthogonal non-overlapping frames across slots/platforms
     passed_pool = [c for c in verified_cands if c["passed"]] or verified_cands
+    if not passed_pool:
+        print("error: no qualified portrait frames passed 3D FaceMesh gates", file=sys.stderr)
+        return 1
     allocations: dict[str, dict[str, Any]] = {}
     plats = ["douyin", "xhs", "shipinhao"]
     if args.mode == "matrix":
@@ -5679,12 +7528,38 @@ def cmd_probe_speaker_focus(args: argparse.Namespace) -> int:
                 plan_data = json.loads(plan_p.read_text(encoding="utf-8"))
             except Exception:
                 plan_data = {}
+        shot_envs: list[dict[str, Any]] = []
+        raw_slices = plan_data.get("time_slices")
+        if isinstance(raw_slices, list):
+            for sl in raw_slices:
+                if isinstance(sl, (list, tuple)) and len(sl) >= 2:
+                    t0, t1 = float(sl[0]), float(sl[1])
+                    s_res = probe_speaker_horizontal_focus(vid, samples=args.samples, t_range=(t0, t1))
+                    shot_envs.append(
+                        {
+                            "slice": [round(t0, 2), round(t1, 2)],
+                            "face_cx_pct": s_res["face_cx_pct"],
+                            "face_cx_envelope_pct": [s_res["face_cx_min_pct"], s_res["face_cx_max_pct"]],
+                            "recommended_object_position": s_res["recommended_object_position"],
+                            "recommended_framing": s_res["recommended_framing"],
+                        }
+                    )
         plan_data["speaker_focus"] = {
             "face_cx_pct": res["face_cx_pct"],
+            "face_cx_min_pct": res["face_cx_min_pct"],
+            "face_cx_max_pct": res["face_cx_max_pct"],
+            "face_w_pct": res["face_w_pct"],
             "head_top_v": res["head_top_v"],
             "chin_v": res["chin_v"],
             "span_v": res["span_v"],
+            "full_9x16_face_w_px": res["full_9x16_face_w_px"],
+            "envelope_margin_9x16_px": res["envelope_margin_9x16_px"],
+            "max_allowed_scale": res["max_allowed_scale"],
+            "recommended_framing": res["recommended_framing"],
             "recommended_object_position": res["recommended_object_position"],
+            "recommended_comfort_box": res["recommended_comfort_box"],
+            "recommended_comfort_object_position": res["recommended_comfort_object_position"],
+            **({"shot_envelopes": shot_envs} if shot_envs else {}),
         }
         plan_p.parent.mkdir(parents=True, exist_ok=True)
         plan_p.write_text(json.dumps(plan_data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -5813,12 +7688,26 @@ def cmd_audit_render(args: argparse.Namespace) -> int:
             film_dir, duration, style_slot, hard_failures, warnings
         )
 
-    overlays: dict[str, Any] = {}
+    eff_out_dir: Path | None = None
+    eff_out_json: Path | None = None
     if args.out_dir:
+        eff_out_dir = Path(args.out_dir)
+        eff_out_json = Path(args.out) if getattr(args, "out", None) else (eff_out_dir / "qc-report.json")
+    elif getattr(args, "out", None):
+        raw_out_p = Path(args.out)
+        if raw_out_p.suffix.lower() == ".json":
+            eff_out_json = raw_out_p
+            eff_out_dir = raw_out_p.parent
+        else:
+            eff_out_dir = raw_out_p
+            eff_out_json = raw_out_p / "qc-report.json"
+
+    overlays: dict[str, Any] = {}
+    if eff_out_dir:
         overlays = render_safezone_overlays(
             video,
             duration,
-            Path(args.out_dir),
+            eff_out_dir,
             cut_points=cut_points,
             cutout_sticker_points=cutout_sticker_points,
             pip_points=pip_points,
@@ -5829,6 +7718,18 @@ def cmd_audit_render(args: argparse.Namespace) -> int:
         video, duration, style_slot, film_dir, hard_failures, warnings
     )
 
+    spk_face_sheet_p = (eff_out_dir / "safezone-speaker-faces.png") if eff_out_dir else None
+    speaker_face_checks = audit_rendered_speaker_faces(
+        video,
+        duration,
+        film_dir,
+        hard_failures,
+        warnings,
+        face_sheet_out=spk_face_sheet_p,
+    )
+    if speaker_face_checks.get("speaker_faces_sheet"):
+        overlays["safezone_speaker_faces"] = speaker_face_checks["speaker_faces_sheet"]
+
     cover_checks: dict[str, Any] = {}
     if not args.skip_covers:
         slot_root = film_dir.parent if film_dir else video.parent.parent
@@ -5838,7 +7739,7 @@ def cmd_audit_render(args: argparse.Namespace) -> int:
             else (slot_root / "covers" if (slot_root / "covers").is_dir() else None)
         )
         if covers_dir and covers_dir.is_dir():
-            face_sheet_p = (Path(args.out_dir) / "safezone-cover-faces.png") if args.out_dir else None
+            face_sheet_p = (eff_out_dir / "safezone-cover-faces.png") if eff_out_dir else None
             cover_checks = audit_covers(
                 covers_dir,
                 slot_root,
@@ -5864,6 +7765,8 @@ def cmd_audit_render(args: argparse.Namespace) -> int:
         "audio_tail_0_35s": tail_audio,
         "safezone_overlays": overlays,
         "pixel_frame_checks": pixel_checks,
+        "pixel_x_symmetry": pixel_checks.get("pixel_x_symmetry", {}),
+        "speaker_face_checks": speaker_face_checks,
         "film_checks": film_checks,
         "cover_checks": cover_checks,
         "publish_checks": pub_checks,
@@ -5872,9 +7775,9 @@ def cmd_audit_render(args: argparse.Namespace) -> int:
         "passed": len(hard_failures) == 0,
     }
 
-    if args.out_dir:
-        out_json = Path(args.out_dir) / "qc-report.json"
-        out_json.write_text(
+    if eff_out_json:
+        eff_out_json.parent.mkdir(parents=True, exist_ok=True)
+        eff_out_json.write_text(
             json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
         )
 
@@ -6197,6 +8100,13 @@ def cmd_audit_matrix(args: argparse.Namespace) -> int:
     seen_titles_by_plat: dict[str, dict[str, str]] = {}
     matrix_face_rows: list[Any] = []
 
+    ext_matrix_out_dir: Path | None = None
+    if args.out:
+        try:
+            Path(args.out).resolve().relative_to(run_dir.resolve())
+        except ValueError:
+            ext_matrix_out_dir = Path(args.out).resolve().parent
+
     for (sname, sdir), fp in zip(slot_dirs, fingerprints):
         cslot = fp["canonical_slot"]
         cdir = sdir / "covers"
@@ -6204,7 +8114,11 @@ def cmd_audit_matrix(args: argparse.Namespace) -> int:
             if not cdir.is_dir() or not list(cdir.glob("*.png")):
                 hard_failures.append(f"入口 E 封面缺失：槽位 `{sname}` 未生成 `covers/*.png`")
             else:
-                slot_face_sheet = sdir / "output" / "check" / "safezone-cover-faces.png"
+                slot_face_sheet = (
+                    (ext_matrix_out_dir / f"{sname}-safezone-cover-faces.png")
+                    if ext_matrix_out_dir is not None
+                    else (sdir / "output" / "check" / "safezone-cover-faces.png")
+                )
                 audit_covers(
                     cdir,
                     sdir,
@@ -6293,7 +8207,11 @@ def cmd_audit_matrix(args: argparse.Namespace) -> int:
                 else np.hstack([r, np.zeros((r.shape[0], max_w_row - r.shape[1], 3), dtype=np.uint8)])
                 for r in matrix_face_rows
             ]
-            m_sheet_p = run_dir / "master" / "output" / "check" / "matrix-cover-faces.png"
+            m_sheet_p = (
+                (ext_matrix_out_dir / "matrix-cover-faces.png")
+                if ext_matrix_out_dir is not None
+                else (run_dir / "master" / "output" / "check" / "matrix-cover-faces.png")
+            )
             m_sheet_p.parent.mkdir(parents=True, exist_ok=True)
             cv2.imwrite(str(m_sheet_p), np.vstack(padded_rows))
             matrix_faces_rel = rel_path(m_sheet_p)
@@ -6399,10 +8317,10 @@ def main() -> int:
 
     p_focus = sub.add_parser(
         "probe-speaker-focus",
-        help="Measure speaker horizontal face center (face_cx_pct) and vertical head span for E0 master-plan.json.",
+        help="Measure per-shot speaker horizontal movement envelope (face_cx_min..max -> 540px center) & adaptive framing.",
     )
     p_focus.add_argument("--video", required=True, help="Speaker source video path")
-    p_focus.add_argument("--samples", type=int, default=6, help="Sample frame count (default: 6)")
+    p_focus.add_argument("--samples", type=int, default=16, help="Dense sample frame count (default: 16)")
     p_focus.add_argument("--update-plan", help="Optional storyboard.json or master-plan.json to write speaker_focus")
     p_focus.add_argument("--out", help="Optional JSON output path")
 
@@ -6448,7 +8366,11 @@ def main() -> int:
     )
     p_render.add_argument(
         "--out-dir",
-        help="Output directory for safezone-grid/tail/cuts/broll/pip/cutouts.png and qc-report.json",
+        help="Output directory for safezone-grid/tail/cuts/broll/pip/cutouts/speaker-faces.png and qc-report.json",
+    )
+    p_render.add_argument(
+        "--out",
+        help="Optional output JSON report path (or directory) for standalone scratch runs",
     )
     p_render.add_argument(
         "--no-fail",
