@@ -1,6 +1,6 @@
 # 短视频流水线工作区
 
-这个工作区只做一件事：按固定流程做竖屏短视频（统一只制作 `1080×1920` 竖版视频，不制作横版；三平台竖版封面精确尺寸固定为抖音 `1080×1920`、小红书 `1242×1660`、视频号 `1080×1440`，且封面字幕统一置于人物头顶水平居中），并分发到抖音、小红书、视频号。本说明面向任何 agent。
+这个工作区只做一件事：按固定流程做竖屏短视频（统一只制作 `1080×1920` 竖版视频，不制作横版；画面内人物［成片 `.mp4` 实测 3D FaceMesh 眉心对齐 `50.0% ± 4.8%`］、配套图文、顶部居中刊头微标与全系字幕严格按 `540px` 中轴线执行**双侧等距对称水平居中**［`left_margin == right_margin`，`|cx - 540px| ≤ 6px`、字幕 `≤ 4px`；上半屏 `y < 850px` `left = right ≥ 84px`、下半屏 `y ≥ 850px` 双侧同步等距内缩 `left = right ≥ 135px`，严禁单侧缩右边导致左紧右空，严禁在任何画面角落贴角标/水印］，独立图解/分屏组合在安全可视区垂直居中平衡，全屏口播二次缩放硬封顶 `≤1.06` 且近景大头原片自动降比切换 `3:4–4:5` 居中舒适中景防出框；三平台竖版封面精确尺寸固定为抖音 `1080×1920`、小红书 `1242×1660`、视频号 `1080×1440`，封面标题组在全图上部「顶边～人物头顶/框顶」留白区内水平+垂直双居中、禁句末裸标点左挤，且人像眉心同轴对准 `50%` 中线），并分发到抖音、小红书、视频号。本说明面向任何 agent。
 
 所有路径都是相对路径，相对本文件所在的目录。
 
@@ -17,7 +17,7 @@
 两条硬规定，任何步骤都适用：
 
 1. **安装只装在本工作区里。** 配套仓库、它们的依赖、模型、浏览器内核、设置和缓存，全部放在本工作区的目录下。不全局安装（不用 `npm -g`、`sudo`、`pip install --user`、系统 Python、系统包管理器），不改 PATH 和 shell 配置文件，不往用户主目录里放东西。
-2. **处理和生成的东西只放在本工作区里，并按规范归档。** 每次运行一个目录 `runs/<日期时间>-<话题短名>/`，选题、参考视频、脚本、素材、成片、发布记录都在里面，结构见 `SKILL.md` 的「归档规范」。不往桌面、下载目录、`~/Movies`、用户主目录、系统临时目录里放任何文件。
+2. **处理和生成的东西只放在本工作区里，并按规范归档。** 每次运行一个目录 `runs/<日期时间>-<话题短名>/`，选题、参考视频、脚本、素材、成片、发布记录都在里面，结构见 `SKILL.md` 的「归档规范」。不往桌面、下载目录、`~/Movies`、用户主目录、系统临时目录里放任何文件（唯一例外：用户明确要求的桌面快捷方式「CreatorHub 启动」「CreatorHub 停止」，只是快捷方式，脚本本体在工作区内）。
 
 做法：安装、更新、运行配套仓库的任何命令之前，先在同一个 shell 里执行
 
@@ -29,7 +29,7 @@
 
 ## 新环境
 
-本仓库只存规则，不含配套仓库。`node_modules/`、`rea-video/` 任何一个不存在时，先按 `.agents/skills/short-video-pipeline/references/setup.md` 安装（`creatorhub/` 当前默认停用，日常做片不安装也不启动，仅在用户显式要求启用时按需处理）。
+本仓库只存规则，不含配套仓库。`node_modules/`、`rea-video/` 任何一个不存在时，先按 `.agents/skills/short-video-pipeline/references/setup.md` 安装（`creatorhub/` 已安装，服务由用户管理、可常驻运行；自动发布暂停接入，发布全部由用户手动完成，日常做片不依赖它）。
 
 配套仓库一律用最新版本，不固定版本。用户说「更新配套仓库」时，按同一个文件的「更新已有环境」做。
 
@@ -39,13 +39,13 @@
 |---|---|---|
 | `AGENTS.md`、`CLAUDE.md` | 是 | 入口说明 |
 | `.ignore`、`.geminiignore`、`.cursorignore`、`.cursorindexingignore`、`.claude/settings.json` | 是 | 面向各 Agent（Antigravity / Codex / Claude Code / Cursor）的工作区忽略与索引提速配置，仅作用于本工作区 |
-| `.agents/skills/short-video-pipeline/` | 是 | 流程（`SKILL.md`）、参考规范（`references/`）、5 套离线校准 3D 调色 LUT（`assets/luts/*.cube`）、环境/并发令牌桶/寻源/候选检视签收/Python GPU 钩子与合规声画质检脚本（`scripts/env.sh`、`scripts/svp_concurrency.py` 含 Windows 全域 Chromium/GPU 双池信号量、PID 存活自愈、可用内存熔断与 `asset-claims.json` 原子防撞账本、`scripts/py_gpu_site/`、`fetch_trends.py`、`fetch_asset.py` 含 4 线程并发下载探针、`inspect-candidates` 与 `register` 跨槽防撞签收、`qc_video.py` 含 `scan-compliance`/`prepare-voice --bleeps`/`normalize-sfx`/`build-bgm-bed`/`stabilize-broll`/`probe-speaker-focus`/`select-cover-frames` 离线 3D FaceMesh 正对镜头自然神态筛帧/`preflight-film`/`audit-render`/`audit-matrix`） |
+| `.agents/skills/short-video-pipeline/` | 是 | 流程（`SKILL.md`，含双侧等距对称安全区与零角落徽标铁律）、参考规范（`references/`）、5 套离线校准 3D 调色 LUT（`assets/luts/*.cube`）、环境/并发令牌桶/寻源/候选检视签收/Python GPU 钩子与合规声画质检脚本（`scripts/env.sh`、`scripts/svp_concurrency.py` 含 Windows 全域 Chromium/GPU 双池信号量、PID 存活自愈、可用内存熔断与 `asset-claims.json` 原子防撞账本、`scripts/py_gpu_site/`、`fetch_trends.py`、`fetch_asset.py` 含 4 线程并发下载探针、`inspect-candidates` 与 `register` 跨槽防撞签收、`qc_video.py` 含 `scan-compliance`/`prepare-voice --bleeps`/`normalize-sfx`/`build-bgm-bed`/`stabilize-broll`/`probe-speaker-focus` `≥1.5fps` 密集采样/`select-cover-frames` 离线 3D FaceMesh 正对镜头自然神态筛帧/`preflight-film` 全轨媒体框与 `#overlays`+内部 `<canvas>` `540px` 中轴预检/`audit-render` 含双侧对称准星叠图+`1fps` 横向 X 轴像素对称扫描+成片 `.mp4` 3D FaceMesh `50%` 眉心中轴门禁/`audit-matrix`） |
 | `assets/brand/` | 是 | 品牌通用静态素材（透明底品牌 Logo `logo.png`） |
 | `package.json` | 是 | 声明 OpenFilm 依赖，版本为 `latest` |
 | `node_modules/openfilm/` | 否 | [openfilm/openfilm](https://github.com/openfilm/openfilm)：素材库、剪辑、渲染 |
 | `rea-video/` | 否 | [JuneYaooo/rea-video](https://github.com/JuneYaooo/rea-video)：拆解参考视频，用于复刻和二创 |
-| `creatorhub/` | 否 | [3441293738/creatorhub](https://github.com/3441293738/creatorhub)（**当前默认停用**，不自动启动服务；仅在用户显式要求自动发布或平台采集时按需启用，本机接口 `http://127.0.0.1:8000`） |
-| `browsers/` | 否 | 浏览器内核：`ms-playwright/`（OpenFilm 渲染与新闻抓图/封面截图共用；按需启用 CreatorHub 时亦共用），以及可选的指纹浏览器 |
+| `creatorhub/` | 否 | [3441293738/creatorhub](https://github.com/3441293738/creatorhub)（已安装，服务由用户管理、可常驻；用户用桌面快捷方式「CreatorHub 启动 / 停止」（指向 `.agents/skills/short-video-pipeline/scripts/creatorhub/*.cmd`）自行启停；**自动发布暂停接入**：做片流程完成后不发布，发布全部由用户手动完成，agent 不调用任何发布类接口，也不启停服务；仅在用户显式要求时调用采集、分享下载、文案提取等非发布能力，本机接口 `http://127.0.0.1:8000`） |
+| `browsers/` | 否 | 浏览器内核：`ms-playwright/`（OpenFilm 渲染与新闻抓图/封面截图共用；CreatorHub 的 patchright 另用自己版本的内核，同放此处），以及可选的指纹浏览器 |
 | `.local/` | 否 | 配套仓库的设置、模型、缓存：`openfilm/`、`openfilm-user/`（其中 `saved/` 下按 `broll/`、`music/`、`sfx/`、`series/` 存放跨期复用的公共素材，可被 `openfilm get my-media` 检索）、`rea-video/`、`npm-cache/`、`pip-cache/` |
 | `素材投递区/` | 否 | 后续各期视频与配套素材投递区（不进 git，同盘零重复拷贝）：`已粗剪/`（已处理可直接当母素材）、`未处理原片/`（需先粗剪与预处理）、`参考爆款/`（入口 C 复刻参考）、`待直发成片/`（入口 D 已有成片补齐文案/封面与审核交付） |
 | `runs/` | 否 | 归档：每次运行一个目录，外加总索引 `topics-log.jsonl` |
@@ -56,12 +56,12 @@
 - `references/sourcing.md`：国内外热点矩阵、5 类镜头素材寻源方案、本地 4 线程并发拉取与 `asset-claims.json` 跨槽原子防撞、API 素材「候选暂存 → 六维制作要求核验 → 实名签收」强制门禁
 - `references/setup.md`：新环境的安装步骤、已有环境的更新步骤
 - `references/copywriting.md`：视频号、小红书、抖音发布文案写法（`G0–G4` 五号组人设绑定、`content_archetype` 诚实钩子契约、平台敏感词脱敏、四项文案、反论文腔短标题、禁生造歧义缩略词、三层标签法与辰奕品牌主张融入）
-- `references/cover-design.md`：三平台竖版商业画报封面设计规范（统一竖版精确尺寸：抖音 `1080×1920`、小红书 `1242×1660`、视频号 `1080×1440`；封面字幕/主标题统一置于人物头顶上方水平居中；`qc_video.py select-cover-frames` 离线 478 点 3D FaceMesh **正对镜头 + 自然舒展五官**定量选帧与全局统筹、5 套异构杂志拓扑 `C1–C5`、精确账号 IP 名刊头防串台与巨字视觉锤）
-- `references/editing-styles.md`：十大短视频剪辑风格总谱（`S01–S10`，含 `S04` 竖屏变形银幕散文电影五维构图演进标准）、单片路由与入口 E 五号组（`G0–G4`）人设风格对位、8 大类 34 项剪辑蒙太奇刀法（`H1–H6` 黄金 3 秒冷开、`D1–D5` 精剪去口癖、`JL1–JL5` 声画错位与 B-roll 遮切、`C1–C8` 光学运镜、`L1–L7` 版式拓扑与 `speaker-pip` 原子同帧同步协议、`B1–B8` B-roll 稳像防抖/运镜解耦/六维签收铁律与 `O1–O4` 尾韵）
-- `references/editing-vfx.md`：OpenFilm 特效与动态视觉规范（具象业务 UI 载体设计 vs 抽象废线清零、纯 `frame(t)` 确定性铁律、10 轨标准栈与 `speaker-pip` `[host_start, host_end - 0.001)` 零独立 `fade` 边框内聚铁律、`S04` 黑曜石纯 `<canvas>` 空间光影隐喻场与 `68–104px` Halation 巨字、7 大类 42 项特效原语 `KT1–KT8`/`DV1–DV8`/`PF1–PF7`/`TR1–TR10`/`AT1–AT5`、`SUB1–SUB6` 零胶囊框五槽等距字幕矩阵、`--of-lut` 调色与 `face_cx_pct` 人脸焦点居中锁死、平台敏感词 `1000Hz`「哔」声屏蔽 +「某X」字幕脱敏、两段式广播级混音管线）
-- `references/multi-variant.md`：入口 E 与多原片批量规范（原片+素材分流、`scan-compliance` + `prepare-voice --bleeps` + `probe-speaker-focus` + `select-cover-frames` 全母片正脸帧池统筹、三态视觉资产接入［交互 `.html` 确定性重构 / 时间戳 `.png` 拆解重绘 / 专职可视化子代理］、零等待 5 槽异构扇出、`svp_concurrency.py` 全域双池信号量排队渲染、多输入批量 `≤6` 子代理水位与单期故障隔离、精确账号 IP 封面防串台与 `delivery/` 统一交付包）
-- `references/creatorhub-api.md`：CreatorHub 文档索引、调用约定（含 `v0.6.0` 账号角色隔离、脱敏诊断、封面边界）与安全红线（**当前默认停用，仅在用户显式要求启用时参考**）
-- `references/publish-audit.md`：发布前审核门禁（全竖版 `1080×1920` 视频硬门禁、`preflight-film` 渲染前 3 秒预检、双通道 `DOM+Canvas` 业务实体词锚定、主讲人居中防出框、全槽位 `1 fps` 流式像素扫描拦截单窄条死黑霸屏与半屏空洞、`speaker-pip` 首尾 `50ms` 像素存活与零空壳框、封面人像 3D FaceMesh 正脸神态硬门禁与 `safezone-cover-faces.png` / `matrix-cover-faces.png`、平台敏感词「哔」声与「某X」脱敏、`G0–G4` 账号 IP 名防混乱、API 素材六维签收、入口 E 跨 5 片反克隆门禁）
+- `references/cover-design.md`：三平台竖版商业画报封面设计规范（统一竖版精确尺寸：抖音 `1080×1920`、小红书 `1242×1660`、视频号 `1080×1440`；封面标题组统一在全图上部「画布顶边～人物头顶/画框顶」留白区内上下垂直居中+光学水平居中［抖音全图居中优先不留 250px 顶黑边，句末禁裸标点左挤，人像眉心对齐 `50%` 中轴］；`qc_video.py select-cover-frames` 离线 478 点 3D FaceMesh **正对镜头 + 自然舒展五官**定量选帧与全局统筹、5 套异构杂志拓扑 `C1–C5`、精确账号 IP 名刊头防串台与巨字视觉锤）
+- `references/editing-styles.md`：十大短视频剪辑风格总谱（`S01–S10`，含 `S04` 竖屏变形银幕散文电影五维构图演进标准）、单片路由与入口 E 五号组（`G0–G4`）人设风格对位、8 大类 34 项剪辑蒙太奇刀法（`H1–H6` 黄金 3 秒冷开、`D1–D5` 精剪去口癖、`JL1–JL5` 声画错位与 B-roll 遮切、`C1–C8` 收紧缩放上限 `≤1.06` 光学运镜、`L1–L7` 双侧等距对称安全区水平+垂直居中版式拓扑［上半屏 `left=right≥84px`、下半屏双侧内缩 `left=right≥135px`、`|cx-540|≤6px`］、全屏/`L1-Comfort` 稳态人脸 `492..588px`［成片 `.mp4` 眉心 `50.0%±4.8%`］与 `3:4–4:5` 居中舒适中景防出框、`speaker-pip` `540±8px` 居中原子同帧同步协议、`B1–B8` B-roll 稳像防抖/运镜解耦/六维签收铁律与 `O1–O4` 尾韵）
+- `references/editing-vfx.md`：OpenFilm 特效与动态视觉规范（具象业务 UI 载体设计 vs 抽象废线清零、全元素 `540px` 双侧等距对称水平居中［`|cx-540|≤6px`、零角落徽标/水印、顶部居中刊头微标、容器内部标题与 `<canvas>`/`#cam` 原点严格锚定 `540px`］ + 可视安全区垂直居中平衡、纯 `frame(t)` 确定性铁律、10 轨标准栈与居中 `speaker-pip` `[host_start, host_end - 0.001)` 零独立 `fade` 边框内聚铁律、`S04` 黑曜石纯 `<canvas>` 空间光影隐喻场与 `68–104px` Halation 巨字、7 大类 42 项特效原语 `KT1–KT8`/`DV1–DV8`/`PF1–PF7`/`TR1–TR10`/`AT1–AT5`、`SUB1–SUB6` 全系水平居中［`.wrap ≤4px`、零胶囊框、零 `.bar` 左竖条、零句末裸标点］五槽等距字幕矩阵、`--of-lut` 调色与 `≥1.5fps` 密集采样逐镜头人脸摆动包络居中对焦、平台敏感词 `1000Hz`「哔」声屏蔽 +「某X」字幕脱敏、两段式广播级混音管线）
+- `references/multi-variant.md`：入口 E 与多原片批量规范（原片+素材分流、`scan-compliance` + `prepare-voice --bleeps` + `probe-speaker-focus` `≥1.5fps` 密集标定 + `select-cover-frames` 全母片正脸帧池统筹、三态视觉资产接入［交互 `.html` 确定性重构 / 时间戳 `.png` 拆解重绘 / 专职可视化子代理］、零等待 5 槽异构扇出与双侧等距安全区居中硬约束、`svp_concurrency.py` 全域双池信号量排队渲染、多输入批量 `≤6` 子代理水位与单期故障隔离、精确账号 IP 封面防串台与 `delivery/` 统一交付包）
+- `references/creatorhub-api.md`：CreatorHub 文档索引、调用约定（账号角色隔离、脱敏诊断、`v0.6.1+` 自定义封面与草稿箱能力备忘）与安全红线（**自动发布暂停接入：发布全部手动；发布流程仅作日后恢复时的预留参考**）
+- `references/publish-audit.md`：发布前审核门禁（全竖版 `1080×1920` 视频硬门禁、双侧等距对称安全区［上半屏 `≥84px` / 下半屏双侧 `≥135px`、`|cx-540|≤6px`、零角落角标/水印］、`preflight-film` 渲染前全轨媒体框与内部标题/`<canvas>` `540px` 中轴 3 秒预检、双通道 `DOM+Canvas` 业务实体词锚定、成片 `.mp4` 口播/PiP 3D FaceMesh `50%` 眉心中轴硬门禁与 `safezone-speaker-faces.png`、全槽位 `1 fps` 流式像素扫描拦截单窄条死黑霸屏/半屏空洞及横向 X 轴像素不对称［`|RightMargin-LeftMargin|≤42px`、`|x_centroid-540|≤36px`］、`speaker-pip` 首尾 `50ms` 像素存活与零空壳框、封面人像 3D FaceMesh 正脸神态硬门禁与 `safezone-cover-faces.png` / `matrix-cover-faces.png`、平台敏感词「哔」声与「某X」脱敏、`G0–G4` 账号 IP 名防混乱、API 素材六维签收、入口 E 跨 5 片反克隆门禁）
 
 ## 检索范围与提速约定（面向所有 Agent）
 
@@ -69,7 +69,7 @@
 
 - 不要对整个工作区或 `browsers/`、`.local/`、`**/.venv/`、`creatorhub/data/`、`creatorhub/node_modules/`、`creatorhub/desktop/`、`creatorhub/frontend/`、`node_modules/openfilm/library/` 做全量递归扫描。
 - 查询任何配套工具的用法、能力或接口时，直接按 `references/repos.md` 中的相对路径读取该工具自带文档（`node_modules/openfilm/`、`rea-video/`、`creatorhub/`）或运行中的 `http://127.0.0.1:8000/openapi.json`，不要全量扫描其源码目录。
-- 仅按明确路径访问所需文件：`素材投递区/<分类>/<期次>/`、`runs/<目录>/`、`rea-video/`（`AGENTS.md`、`README.md`、`skills/`、`docs/`）、`node_modules/openfilm/`（`SYSTEM_PROMPT.md`、`README.md`、`SPEC.md`、`manual/`）、`creatorhub/`（`README.md`、`guide/`、`app/api/`、`app/transport_matrix.py`、`app/platforms/`）。
+- 仅按明确路径访问所需文件：`素材投递区/<分类>/<期次>/`、`runs/<目录>/`、`rea-video/`（`AGENTS.md`、`README.md`、`skills/`、`docs/`）、`node_modules/openfilm/`（`SYSTEM_PROMPT.md`、`README.md`、`plugins/film/SPEC.md`、`plugins/*/skills/*/SKILL.md`，即 `film` / `media` / `canvas` 三个内置 skill）、`creatorhub/`（`README.md`、`guide/`、`app/api/`、`app/transport_matrix.py`、`app/platforms/`）。
 
 ## 不要做的事
 

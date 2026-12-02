@@ -1,6 +1,6 @@
 ---
 name: short-video-pipeline
-description: 在本工作区按固定流程做竖屏短视频（统一只制作 1080×1920 竖版视频，不制作横版；三平台竖版封面精确尺寸为抖音 1080×1920、小红书 1242×1660、视频号 1080×1440，封面字幕统一置于人物头顶水平居中）并准备三平台分发物料：支持单条视频与多风格矩阵裂变（入口 E：原片+素材 → 合规消音脱敏与母素材确立 → 强制固定 00–04 对应 G0–G4 五大账号 IP 方向的 1 母片 + 4 子片，各自独立补素材、印对应账号 IP 名的三平台封面与文案，打包交付手动发布；CreatorHub 当前默认停用）。用户说「跑一条」「做一条视频」「按热点做」「主题：xxx」「复刻这条」「二创」「做同款」「发一条」「写三平台文案」「做封面」「做母片和4条子片」「一条变四条」「做母片和3条子片」「一条变三条」「一鱼多吃」「母片裂变」，或给出参考视频/原片素材/待发成片时使用。
+description: 在本工作区按固定流程做竖屏短视频（统一只制作 1080×1920 竖版视频，不制作横版；画面全元素按 540px 中轴执行双侧等距对称水平居中［left_margin==right_margin、|cx-540|≤6px、上半屏 ≥84px / 下半屏双侧同步内缩 ≥135px、零角落角标/水印］、独立图解/分屏页可视区垂直居中平衡、全屏口播二次缩放 ≤1.06 且成片 .mp4 人像眉心对齐 50%±4.8%（近景大头片自适应切换 3:4–4:5 居中舒适中景防出框）；三平台竖版封面精确尺寸为抖音 1080×1920、小红书 1242×1660、视频号 1080×1440，封面标题组统一在全图上部「顶边～头顶/框顶」留白区内上下垂直居中+光学水平居中且人像眉心对齐 50% 中轴）并准备三平台分发物料：支持单条视频与多风格矩阵裂变（入口 E：原片+素材 → 合规消音脱敏与母素材确立 → 强制固定 00–04 对应 G0–G4 五大账号 IP 方向的 1 母片 + 4 子片，各自独立补素材、印对应账号 IP 名的三平台封面与文案，打包交付用户手动发布；CreatorHub 自动发布暂停接入）。用户说「跑一条」「做一条视频」「按热点做」「主题：xxx」「复刻这条」「二创」「做同款」「发一条」「写三平台文案」「做封面」「做母片和4条子片」「一条变四条」「做母片和3条子片」「一条变三条」「一鱼多吃」「母片裂变」，或给出参考视频/原片素材/待发成片时使用。
 ---
 
 # 短视频流水线
@@ -11,7 +11,7 @@ description: 在本工作区按固定流程做竖屏短视频（统一只制作 
 
 用户已定：单条流程默认由 agent 从头跑到完，中途不逐步请示；素材由 agent 自行寻找或生成。**两类强制分流/暂停例外**：
 1. **入口 E（母素材 + 强制固定 1 母片 + 4 子片）的人工确认闸门**：未处理原片完成粗剪（话题分段切割 + 去口气词）后**必须停下向用户汇报确认或追加预处理（如打马赛克）**，确认后才确立「母素材」；母片完整成片与 4 子片规划完成后默认**再次停下确认**（指令带「一路跑完」可跳过第二次暂停）。停在确认闸门时 `run.json` 置 `status: "waiting_approval"`，用户回复后复用原运行目录续跑。
-2. **默认本地审核交付手动发布（CreatorHub 当前默认停用）**：本工作区当前默认停用 CreatorHub（日常运行不检查也不启动 `127.0.0.1:8000` 服务，且 CreatorHub 截至 `v0.6.0` 亦不支持为抖音、小红书、视频号上传自定义视频封面）。全部入口（A–E，无论是否制作定制封面）在做到成片、三平台文案（及按需封面）全部通过 [references/publish-audit.md](references/publish-audit.md) 审核并完成路径规范归集后，默认统一置 `status: "made"` 停下交付用户手动发布；仅当用户显式指令「启用 CreatorHub」「用 CreatorHub 自动发」时，才按 [references/creatorhub-api.md](references/creatorhub-api.md) 启动服务并调用。
+2. **发布全部由用户手动完成（CreatorHub 自动发布暂停接入）**：用户已定，分发工具目前还不够稳定，**自动制作流程完成后一律不发布，由用户自己手动发布**，等后续稳定后再由用户决定是否开启自动发布。CreatorHub 已安装、服务可由用户常驻运行（用于账号登录维护等），但 agent 日常流程**不依赖它、不检查也不启停 `127.0.0.1:8000` 服务，更不调用任何发布类写接口**（含上传成片、建发布任务、立即执行、入队、矩阵群发，以及推送到平台创作者后台草稿箱 `publish_action=draft`）。全部入口（A–E，无论是否制作定制封面）在做到成片、三平台文案（及按需封面）全部通过 [references/publish-audit.md](references/publish-audit.md) 审核并完成路径规范归集后，统一置 `status: "made"` 停下交付用户手动发布。（CreatorHub `v0.6.1` 起已支持为抖音、小红书、视频号上传自定义封面及平台草稿箱暂存，这些能力留待用户日后决定恢复自动发布时再接入，见 [references/creatorhub-api.md](references/creatorhub-api.md)。）
 
 ## 一切留在工作区内
 
@@ -42,14 +42,14 @@ description: 在本工作区按固定流程做竖屏短视频（统一只制作 
 | 步骤 | 仓库 | 本机位置 | 直接读取的相对文档 / Skill 路径 |
 |---|---|---|---|
 | 选题（国内外热榜、科技大厂 RSS） | 本工作区脚本 `scripts/fetch_trends.py` | `.agents/skills/short-video-pipeline/scripts/` | [references/sourcing.md](references/sourcing.md) |
-| 选题（小红书/抖音热度）、取分享链（**默认停用，按需可选**） | [3441293738/creatorhub](https://github.com/3441293738/creatorhub) | `creatorhub/` | `creatorhub/README.md`、`creatorhub/guide/platforms.json`、`/openapi.json` + [references/creatorhub-api.md](references/creatorhub-api.md) |
+| 选题（小红书/抖音热度）、取分享链（**可选，仅用户显式要求时调用**） | [3441293738/creatorhub](https://github.com/3441293738/creatorhub) | `creatorhub/` | `creatorhub/README.md`、`creatorhub/guide/platforms.json`、`/openapi.json` + [references/creatorhub-api.md](references/creatorhub-api.md) |
 | 复刻：拆解参考视频 | [JuneYaooo/rea-video](https://github.com/JuneYaooo/rea-video) | `rea-video/` | `rea-video/skills/rea-video/SKILL.md`、`rea-video/skills/rea-video/references/`、`rea-video/docs/` |
-| 素材（自带库 + 网络新闻/官图/视频切片 + 免版权图库） | [openfilm/openfilm](https://github.com/openfilm/openfilm) + `scripts/fetch_asset.py` | `node_modules/openfilm/`、`.agents/.../scripts/` | `node_modules/openfilm/SYSTEM_PROMPT.md`、`node_modules/openfilm/manual/`（`openfilm skill media`）+ [references/sourcing.md](references/sourcing.md) |
-| 剪辑风格、渲染与特效工艺 | openfilm/openfilm + 本工作区规范与离线 LUT | `node_modules/openfilm/`、`.agents/.../references/`、`.agents/.../assets/luts/` | `node_modules/openfilm/SYSTEM_PROMPT.md`、`node_modules/openfilm/manual/`（`openfilm skill film`）、`node_modules/openfilm/SPEC.md` + [references/editing-styles.md](references/editing-styles.md) + [references/editing-vfx.md](references/editing-vfx.md) |
+| 素材（自带库 + 网络新闻/官图/视频切片 + 免版权图库） | [openfilm/openfilm](https://github.com/openfilm/openfilm) + `scripts/fetch_asset.py` | `node_modules/openfilm/`、`.agents/.../scripts/` | `node_modules/openfilm/SYSTEM_PROMPT.md`、`node_modules/openfilm/plugins/media/skills/media/SKILL.md`（`openfilm skill media`）+ [references/sourcing.md](references/sourcing.md) |
+| 剪辑风格、渲染与特效工艺 | openfilm/openfilm + 本工作区规范与离线 LUT | `node_modules/openfilm/`、`.agents/.../references/`、`.agents/.../assets/luts/` | `node_modules/openfilm/SYSTEM_PROMPT.md`、`node_modules/openfilm/plugins/film/skills/film/SKILL.md`（`openfilm skill film`）、`node_modules/openfilm/plugins/film/SPEC.md` + [references/editing-styles.md](references/editing-styles.md) + [references/editing-vfx.md](references/editing-vfx.md) |
 | 三平台文案撰写（默认全部视频适用） | 本工作区规范 | `.agents/skills/short-video-pipeline/references/` | [references/copywriting.md](references/copywriting.md)（`content_archetype` 诚实钩子契约、四项文案、反论文腔短标题、三层标签、辰奕品牌主张与字段映射） |
 | 三平台定制封面（通用商业杂志画报） | 本工作区规范 + 品牌固定图 | `.agents/skills/short-video-pipeline/references/`、`assets/brand/` | [references/cover-design.md](references/cover-design.md)（人物头顶水平居中标题、顶部居中精确账号 IP 名、5 套商业杂志拓扑 `C1–C5` 与五维选帧） |
 | 母素材与 1 母片 + 4 风格子片裂变（入口 E） | 本工作区规范 | `.agents/skills/short-video-pipeline/references/` | [references/multi-variant.md](references/multi-variant.md)（粗剪/马赛克闸门、母素材确立、强制固定 1 母片 + 4 延伸子片、防传混命名与 `delivery/` 交付包） |
-| 发布前审核与手动交付（可选 CreatorHub 自动发） | 本工作区规范（可选 3441293738/creatorhub） | `.agents/.../references/`（可选 `creatorhub/`） | [references/publish-audit.md](references/publish-audit.md)（强制审核门禁）；仅显式启用 CreatorHub 时另读 [references/creatorhub-api.md](references/creatorhub-api.md)、`creatorhub/guide/platforms.json`、`/openapi.json` |
+| 发布前审核与手动交付（发布由用户手动完成） | 本工作区规范 | `.agents/.../references/` | [references/publish-audit.md](references/publish-audit.md)（强制审核门禁）；CreatorHub 自动发布暂停接入，[references/creatorhub-api.md](references/creatorhub-api.md) 仅作日后恢复时参考 |
 
 各配套仓库的具体命令、参数和能力边界一律以上述相对路径里的项目自身文档为准；本文件及 `references/` 只保留本工作区的目录规范、串联顺序、文案/封面/矩阵裂变规范与安全红线，不再单独手抄维护上游工具明细。
 
@@ -60,22 +60,22 @@ description: 在本工作区按固定流程做竖屏短视频（统一只制作 
 | 「跑一条」「按热点做一条」 | A 热点原创 | 0 → 1 → 3 → 4 → 5 → 6 → 7 |
 | 「主题：xxx」「做一条关于 xxx 的」 | B 指定主题 | 0 → 3 → 4 → 5 → 6 → 7 |
 | 「复刻这条」「二创」「做同款」，或给出参考视频要求照着做 | C 复刻 | 0 → 2 → 3 → 4 → 5 → 6 → 7。没给新主题时先走步骤 1 选题 |
-| 「发这条成片」「直接发 xxx.mp4」「帮我整理这个视频的三平台文案/封面」（给出已有成片而非参考视频） | D 已有成片处理交付 | 0 → 6 → 7（跳过制作；用 `ffprobe` 核对分辨率/时长/音轨，工作区内原成片无需再复制一份到 `output/final.mp4`，直接记录其相对路径；若原成片在工作区外则**只读复制**进 `output/final.mp4`，严禁移动/删除用户源文件；按成片内容/轻量抽帧直接按步骤 6 完成三平台文案、按需封面与发布前审核，默认交付手动发布，仅显式要求启用 CreatorHub 时走自动发布） |
+| 「发这条成片」「直接发 xxx.mp4」「帮我整理这个视频的三平台文案/封面」（给出已有成片而非参考视频） | D 已有成片处理交付 | 0 → 6 → 7（跳过制作；用 `ffprobe` 核对分辨率/时长/音轨，工作区内原成片无需再复制一份到 `output/final.mp4`，直接记录其相对路径；若原成片在工作区外则**只读复制**进 `output/final.mp4`，严禁移动/删除用户源文件；按成片内容/轻量抽帧直接按步骤 6 完成三平台文案、按需封面与发布前审核，交付用户手动发布（「发这条」在当前约定下指整理好发布物料，不代为发布）） |
 | 「做母片和4条子片」「一条变四条」「一鱼多吃」「母片裂变」（含旧习惯口令「做母片和3条子片」「一条变三条」，一律强制固定产出 1 母片 + 4 子片，不保留 3 子片分支），或给出「单条原片 / 整夹多条原片 + 配套素材」要求做多风格矩阵裂变 | E 母素材裂变矩阵（支持单条与整夹批量） | 按 [references/multi-variant.md](references/multi-variant.md) 执行：`E0(母素材确立 + probe-speaker-focus 人脸水平质心标定 + select-cover-frames 全母片正对镜头自然封面帧池筛查 + 三态配套视觉资产接入/专职可视化子代理) → E1(未处理先粗剪+闸门1) → 带「一路跑完」时前置锁死 master-plan.json 后 00+v1..v4 五槽零等待并发建工程与异构重绘动效（未带「一路跑完」时先出 E2 母片过闸门2再并发 E4 四子片）→ preflight-film 3秒预检 + svp_concurrency.py 全域双池锁排队渲染 → E5(单条+跨5片审核与局部<=2次自愈) → E6(delivery/ 交付包)`；整夹多原片跑批时全机活跃子代理 `≤6`（最多 2 期重叠备料），单期超限故障隔离进 `batch-summary.json` |
 
 指令里的附加词：
 
-- 「参考爆款」：A 或 B 里加做步骤 2，优先读取 `素材投递区/参考爆款/` 下的参考视频或用工作区 `yt-dlp` 下载公开参考视频（仅显式启用 CreatorHub 时才调用其关键词采集/分享下载）。
+- 「参考爆款」：A 或 B 里加做步骤 2，优先读取 `素材投递区/参考爆款/` 下的参考视频或用工作区 `yt-dlp` 下载公开参考视频（仅用户显式要求时才调用 CreatorHub 的关键词采集/分享下载）。
 - 「只发抖音」「不发小红书」等：只产出指定平台的文案/封面与分发物料。
-- **全竖版视频与头顶居中封面硬约定**：后续制作的视频**全部统一制作竖版 `1080×1920 (9:16)`，不制作横版视频**；三平台定制封面统一输出对应竖版精确尺寸（**抖音 `1080×1920`、小红书 `1242×1660`、视频号 `1080×1440`**），且**封面字幕（两行主标题）一律添加到人物头顶上方、水平居中（`text-align: center`）**。
-- 「带封面」：启用 [references/cover-design.md](references/cover-design.md) 通用商业杂志封面规范（`C1–C5` 拓扑，**顶部刊头微标必须印对应账号精确 IP 名，封面字幕统一置于人物头顶上方水平居中，严禁串用其它号组名或自造栏目名**），过审后停在 `status: "made"` 交付用户手动连同封面发布。
+- **全竖版视频、双侧等距对称安全区、零角落徽标、克制景别防出框与全图上部垂直居中封面硬约定**：后续制作的视频**全部统一制作竖版 `1080×1920 (9:16)`，不制作横版视频**；视频画面内人物、配套图解卡片、有框 B-roll、画中画、顶部刊头微标与 `SUB1–SUB6` 全系字幕**一律严格按 `x = 540px` 中轴线执行双侧等距对称水平居中**（`left_margin == right_margin`，顶层容器 `|cx - 540px| ≤ 6px`、字幕 `.wrap ≤ 4px`；上半屏 `y < 850px` `left = right ≥ 84px`［净宽 `888–912px`］，下半屏 `y ≥ 850px` 避让右侧按钮栏时**左右两侧必须同步等距内缩** `left = right ≥ 135px`［净宽 `780–810px`］，**严禁单侧缩减右边导致左紧右空，严禁在左上角或任何屏幕角落 `left: 60–72px` 锚定角标/水印/冷开条**），独立图解/分屏组合在可视安全区内**上下垂直居中平衡**；全屏口播二次缩放硬上限 **`≤ 1.06`**，稳态人脸中心落在 **`x = 492..588px`（成片 `.mp4` 3D FaceMesh `brow_cx_pct = 50.0% ± 4.8%`、`face_width_pct ≤ 44%`［硬门禁 `≤ 46%`］、左右头缘距边均 `≥ 120px`）**，近景大头 `16:9` 源片自动降比采用**居中 `3:4–4:5` 舒适中景 + 上下柔和暗化/同源虚化过渡**防大脸出框；三平台定制封面统一输出对应竖版精确尺寸（**抖音 `1080×1920`、小红书 `1242×1660`、视频号 `1080×1440`**），且**封面标题组（刊头微标 + 两行主标题）统一在「画布顶边 `y = 0` ～ 人物发顶/画框顶」全图上部留白区内上下垂直居中 + 光学水平居中（抖音全图居中优先不留 250px 顶黑边，句末禁裸标点左挤，人像眉心严格对齐 `50%` 中轴）**。
+- 「带封面」：启用 [references/cover-design.md](references/cover-design.md) 通用商业杂志封面规范（`C1–C5` 拓扑，**顶部刊头微标必须印对应账号精确 IP 名，封面标题组统一在全图上部留白区内水平+垂直双居中且人像眉心同轴居中，严禁串用其它号组名或自造栏目名**），过审后停在 `status: "made"` 交付用户手动连同封面发布。
 - 「不做封面」「免封面」：跳过定制封面制作；过审后默认停在 `status: "made"`（`publish_mode: "manual_delivery"`）交付成片与可复制文案。
-- 「启用 CreatorHub 自动发」「用 CreatorHub 发」（或「直接自动发（封面后补）」）：显式开启 CreatorHub 通道，按步骤 0 与步骤 6.4 启动 `127.0.0.1:8000` 并执行串行自动发布（若已制作定制封面则由用户事后去各平台后台补换封面）。
+- 「启用 CreatorHub 自动发」「用 CreatorHub 发」「推到草稿箱」等发布指令：**当前暂停接入**。收到时不执行发布，先提醒用户「按你此前的决定，发布暂由你手动完成」，并照常交付手动发布物料；只有用户明确表示「正式恢复/开启自动发布接入」后，才按 [references/creatorhub-api.md](references/creatorhub-api.md) 的预留流程执行，并同步把本文件的暂停约定改回。
 - 「不带品牌口号」：跳过 [references/copywriting.md](references/copywriting.md) 中的辰奕品牌主张原句与品牌标签。
-- 「先给我看」「只做不发」：做到成片（及按需封面、文案过审）停下，给出产物路径，不提交自动发布。
+- 「先给我看」「只做不发」：做到成片（及按需封面、文案过审）停下，给出产物路径（当前所有任务本就不代为发布）。
 - 入口 E 专用附加词：「已处理素材 / 直接当母素材」（跳过粗剪）、「未处理原片 / 先粗剪」（先做话题切割与去口气词并过闸门 1）、「一路跑完」（母素材确认后跳过闸门 2 直接跑完 1 母片 + 4 子片）、「拆四条」或「同内容四风格」（覆盖 4 子片三档自适应切分方式，但子片总数始终强制固定为 4 条）。
 
-没有附加词时：三个平台都做；入口 E 默认全程开启定制封面，单片流程在用户要求做封面时按 [references/cover-design.md](references/cover-design.md) 通用商业杂志拓扑 `C1–C5` 出图（单片未要求做封面时默认不做定制封面）；**因当前默认停用 CreatorHub，无论是否制作定制封面，全部通过发布前审核后默认均停在 `status: "made"` 交付用户手动发布**。
+没有附加词时：三个平台都做；入口 E 默认全程开启定制封面，单片流程在用户要求做封面时按 [references/cover-design.md](references/cover-design.md) 通用商业杂志拓扑 `C1–C5` 出图（单片未要求做封面时默认不做定制封面）；**发布全部由用户手动完成（CreatorHub 自动发布暂停接入），无论是否制作定制封面，全部通过发布前审核后均停在 `status: "made"` 交付用户手动发布**。
 
 ## 归档规范
 
@@ -109,7 +109,7 @@ runs/
     │   └── assets/               成片实际用到的素材（含 prepare-voice 人声母带、normalize-sfx 音效与 build-bgm-bed 闪避床），外加 credits.json
     ├── output/
     │   ├── final.mp4             成片
-    │   └── check/                出片自检的记录：safezone-grid/tail/cuts/pip/cutouts/broll.png、qc-report.json、ffprobe.json、check.json
+    │   └── check/                出片自检的记录：safezone-grid/tail/cuts/pip/cutouts/broll/speaker-faces/cover-faces.png、qc-report.json、ffprobe.json、check.json
     ├── covers/                   三平台定制封面（仅做封面时建）：douyin.png、shipinhao.png、xhs.png、cover-spec.json
     ├── publish/
     │   └── publish.json          各平台的四项文案、三层标签候选、发布组合、封面路径、发布前审核结论（audit）、任务 id、结果、作品链接
@@ -141,16 +141,16 @@ runs/<YYYYMMDD-HHMM>-<话题短名>/
 - `status`：`running`（进行中）、`waiting_approval`（暂候用户人工确认，如入口 E 输入态判定 / 闸门 1 / 闸门 2 或无看图能力等待人工目检；此态不删续跑中间态、不提前写入 `topics-log.jsonl`，用户回复后复用原运行目录恢复为 `running` 续跑）、`made`（成片及按需封面/过审文案已出、待人工或指令发布）、`published`（要发的平台都发成功）、`partial`（部分平台成功）、`failed`（失败）、`stopped`（用户取消或因问题终止停下）
 - `step`：做到第几步
 - `platforms`：每个平台的任务 id、状态、作品链接
-- `versions`：OpenFilm 的版本号与 rea-video 的提交号（CreatorHub 默认停用记 `"disabled"`，显式启用时记录其提交号）
+- `versions`：OpenFilm 的版本号与 rea-video 的提交号（CreatorHub 记 `{"commit": "<提交号或版本>", "publish": "paused_manual"}`；本次未用到时记 `"not_used"`）
 - `notes`：跳过了什么、为什么停下、需要用户处理的事
 
-**不属于某一次运行的东西**不放进 `runs/`：配套仓库的设置、模型、缓存在 `.local/`，浏览器内核在 `browsers/`（若显式启用 CreatorHub，其账号数据和上传副本在 `creatorhub/data/`）。
+**不属于某一次运行的东西**不放进 `runs/`：配套仓库的设置、模型、缓存在 `.local/`，浏览器内核在 `browsers/`（CreatorHub 的账号数据和上传副本在 `creatorhub/data/`）。
 
 ## 步骤 0：开始前检查
 
 1. 环境：执行 `. .agents/skills/short-video-pipeline/scripts/env.sh`。
 2. 配套仓库与视觉基座：核验 `openfilm`（`node_modules/.bin/openfilm`）、`"$SVP_REA_VIDEO"`（Unix `rea-video/.venv/bin/rea-video` / Windows `rea-video/.venv/Scripts/rea-video.exe`）、`"$SVP_PYTHON"`、`ffmpeg`、`ffprobe` 就绪，确认工作区 5 套离线调色 LUT（`.agents/skills/short-video-pipeline/assets/luts/*.cube`）与中文字体（`Noto Sans SC` / `Noto Serif SC`）可用。缺 `openfilm` 或 `rea-video` 时先按 [references/setup.md](references/setup.md) 装好再继续。（入口 D 已有成片处理默认仅需 `ffprobe`，做封面时另需 `rea-video/.venv` 与 `browsers/ms-playwright/`；入口 E 核心需 `openfilm`、`ffmpeg`、`ffprobe`，未处理输入或需人声分轨/ASR 时另需 `rea-video`。）
-3. **CreatorHub（当前默认停用，严禁自动后台拉起）**：日常运行**不检查 `http://127.0.0.1:8000/health`，也不自动执行 `creatorhub.py start`**。仅当用户本次显式指令「启用 CreatorHub」「用 CreatorHub 自动发」时，才检查 `creatorhub/creatorhub.py`、探测 `http://127.0.0.1:8000/health`（不通则在执行过 `env.sh` 的 shell 里进 `creatorhub/` 后台启动 `.venv` 下的 `creatorhub.py start --no-open`），并按 [references/creatorhub-api.md](references/creatorhub-api.md) 查 `/api/accounts` 可发布账号（`status=active` 且 `account_role != "crawler"`；小红书另须 `has_creator=true`）。
+3. **CreatorHub（已安装，服务由用户管理；自动发布暂停接入）**：日常运行**不依赖 CreatorHub，不检查 `http://127.0.0.1:8000/health`，不自动启动或停止服务**（用户可能常驻运行它维护账号登录，agent 不得关停或重启）。只有用户本次显式要求用它做**非发布类**事情（关键词采集查热度、下载需登录态的分享链接、文案提取）时，才探测 `/health`（不通时在执行过 `env.sh` 的 shell 里进 `creatorhub/` 后台启动 `.venv` 下的 `creatorhub.py start --no-open`）并按 [references/creatorhub-api.md](references/creatorhub-api.md) 调用；**任何情况下都不调用发布类写接口**，直到用户明确恢复自动发布接入。
 4. 建运行目录，写 `run.json`，见「归档规范」。
 5. 判断这次要不要派子代理，见「子代理」。
 
@@ -168,7 +168,7 @@ runs/<YYYYMMDD-HHMM>-<话题短名>/
      - **L1 国内大众热榜**：60s 前三可用实例依次降级（`https://api.cczo.cc/60s` 首选 → `https://60s.mizhoubaobei.top` → `https://60s.okbaike.com`），取抖音 `/v2/douyin`、微博 `/v2/weibo`、B站 `/v2/bili`、知乎 `/v2/zhihu`、头条 `/v2/toutiao`、百度 `/v2/baidu/realtime`；全不通时自动降级到 NewsNow 国内源和 `https://solarhell.github.io/hot-search-crawler/latest.json`。
      - **L2 国内外科技 / 开发者 / 财经**：NewsNow（GitHub Trending、Product Hunt、Hacker News、华尔街见闻、财联社、IT之家、少数派、Solidot、联合早报）+ 60s（`/v2/it-news`、`/v2/it-news/rank`、`/v2/ai-news` 超时 ≥15s）+ HN Algolia 官方 API。
      - **L3 科技巨头一手官方发布 & 权威外媒**：OpenAI、Google、DeepMind、Apple Newsroom、NVIDIA、GitHub、Hugging Face、TechCrunch、The Verge、Ars Technica 官方直连 RSS，以及 Google News / Bing News RSS。
-   - **L4 平台内爆款交叉验证（默认停用跳过）**：CreatorHub 默认停用期间直接跳过 L4，基于 L1–L3 跨平台重合度选题即可；仅当用户显式启用 CreatorHub 时，可调用其关键词采集（`search_sort: most_liked`, `publish_time: week`）辅助查小红书/抖音互动热度（见 `references/creatorhub-api.md`）。
+   - **L4 平台内爆款交叉验证（默认跳过）**：默认直接跳过 L4，基于 L1–L3 跨平台重合度选题即可；仅当用户显式要求时，可调用 CreatorHub 关键词采集（`search_sort: most_liked`, `publish_time: week`）辅助查小红书/抖音互动热度（见 `references/creatorhub-api.md`，只读采集，不涉及发布）。
    - 视频号没有热榜来源，沿用选出的题。
 2. 筛选：
    - 跳过时政、领导人、外交、军事；灾难伤亡；未证实的传闻；针对具体个人的负面事件；医疗和投资建议。
@@ -182,14 +182,14 @@ runs/<YYYYMMDD-HHMM>-<话题短名>/
 **先整篇读 `rea-video/skills/rea-video/SKILL.md`，按它的流程做。** 本工作区的约定：
 
 - 命令不在 PATH 里，用 `rea-video/.venv/bin/rea-video`（Windows 为 `rea-video/.venv/Scripts/rea-video.exe`；在已装 NVIDIA 独显的机器上，`rea-video/.venv` 已配置 `onnxruntime-gpu[cuda,cudnn]` 与工作区 `py_gpu_site` 自动钩子，UVR/BandIt 人声音效分离、RapidOCR 及 Python ONNX 抠像均默认走 `CUDAExecutionProvider` GPU 推理，无需改 `rea-video/` 源码）。
-- 默认不配 VLM。你能看图时，你就是 VLM：必须做它的「看图复核并入」（`review` → 填 `review_answers.json` → `apply-review`）。
+- 默认不配 VLM。你能看图时，你就是 VLM：必须做它的「看图复核并入」（`review` → 填 `review_answers.json` → `apply-review`）。**按 rea-video 最新 skill，即使配置了 VLM（`--vlm`，含只吃图片的多模态模型——它会改喂帧拼图）也要做这一步**，不能以「已开 VLM」为由跳过。`apply-review` 报告未知的包装 id 时按提示修正答案，不要当成已并入。
 - 按 `references/setup.md` 安装时带了字幕识别和语音识别，`decompose` 不要加 `--no-asr`、`--no-packaging`。
 
 做法：
 
 1. 拿到参考视频，放进 `ref/`：
    - 用户给了本地文件（或已投递在 `素材投递区/参考爆款/`）：只读复制进来。
-   - 用户给了公开直连视频链接（如 YouTube / 公开网页视频）：用工作区 `rea-video/.venv` 内的 `yt-dlp` 下载进 `ref/`；若为需要平台登录态的私密社媒分享口令且当前未启用 CreatorHub，请用户将下载好的视频放入 `素材投递区/参考爆款/` 后继续（仅显式启用 CreatorHub 时才调用其「下载分享链接」与「关键词采集」，`output_dir` 填 `$SVP_ROOT/runs/<目录>/ref`）。
+   - 用户给了公开直连视频链接（如 YouTube / 公开网页视频）：用工作区 `rea-video/.venv` 内的 `yt-dlp` 下载进 `ref/`；若为需要平台登录态的私密社媒分享口令，默认请用户将下载好的视频放入 `素材投递区/参考爆款/` 后继续（仅用户显式要求时才调用 CreatorHub 的「下载分享链接」与「关键词采集」，`output_dir` 填 `$SVP_ROOT/runs/<目录>/ref`）。
 2. 在运行目录里（或先在根目录 source `env.sh` 再 `cd` 进运行目录），执行环境脚本后，按 `rea-video` skill 执行 `survey`（能看图且未开 VLM 时先看后拆）和 `"$SVP_REA_VIDEO" decompose ref/<文件> -o ref/out --lang zh`，然后 `summary`、`review`、`apply-review`。所有输出都指到 `ref/out`。
 3. 按 rea-video skill 说的顺序读拆片包：`ref/out/VIDEO.md` → `video/content.md`（叙事线）→ `video/timeline.md` / `video/rhythm.md` → `video/packaging.md` → `video/sound.md` → `video/remake.md`。不要读 `breakdown.json`。
 4. 写出要保留的东西，并对照 [references/editing-styles.md](references/editing-styles.md) 与 [references/editing-vfx.md](references/editing-vfx.md) 映射为标准代码记进 `script/storyboard.json` 的 `reference` 字段：
@@ -204,6 +204,8 @@ runs/<YYYYMMDD-HHMM>-<话题短名>/
 - 它的 `remake`、`code-remake`、`assemble` 产物会拿原片占位，只能用来对比和参考，**不得发布，也不得把原片的画面或声音剪进成片**。
 - capsule-cinema、ChatCut 没有安装，且要付费，不使用，除非用户明确要求。
 - 它的规则「用户确认之前不调用付费生成」继续有效。
+- 运镜以画面为准：拆片包里实测的 `camera_traj` 只当线索，映射 `C1–C8` 前须抽帧（`tiles` 或 `shots/shot_XXX.jpg`）亲眼核对方向与幅度。
+- rea-video 已不再产出 `remake/qa.json`「还原度质检」，`rea-video compare` 也已去掉 `--breakdown` 逐镜评测，只逐帧比较复刻与原片的代码图形层（位置、形状重合度、数量）。入口 C 的结构与节奏是否对得上，一律按步骤 5 自检对照 `ref/out/VIDEO.md` 与抽帧人工核验，不要等待或引用 `qa.json`。
 
 复刻的含义是：保留参考视频的结构、节奏和包装方式，内容、文案、画面、声音全部换成自己的。
 
@@ -213,7 +215,7 @@ runs/<YYYYMMDD-HHMM>-<话题短名>/
 
 1. 查事实、判内容原型与定主旨：视频里出现的数字、时间、说法都要有出处，查不到的不写，出处记进 `topic/topic.json`；明确判定本片 **`content_archetype`**（`diagnostic_resonance` 诊断共鸣 / `actionable_method` 方法实操 / `news_brief` 新闻快讯 / `case_story` 案例拆解），并用一句话写清核心问题与支撑观点，提前对齐后续封面与文案承诺（纯诊断共鸣片严禁后续伪造「破局清单/避坑指南」虚假承诺）。
 2. 写 `script/storyboard.json`：顶层必须显式声明 `content_archetype`、`editing_style`（`S01–S10`）、`color_lut`（对应 `assets/luts/*.cube`）、`cold_open`（`H1–H6` 黄金 3 秒冷开设计）、`time_slices`（EDL 精剪保留区间，切净采访者搭话、推眼镜冷场与「然后最近」「我觉得大家现在」「就是我们讲普遍性」等暖场废话）与 `silence_drops`（全片 1–2 处重锤金句抽空留白秒数）；每镜声明起止秒、`layout`（`L1–L7`）、`cam`（`C1–C8`）、`vfx_modules`（`KT1–KT8` / `DV1–DV8` / `PF1–PF7` / `AT1–AT5`）、`transition_out`（`TR1–TR10`）与 `sfx`，并完成两项强制前置标定：
-   - **① 口播源片人物水平焦点与景别门禁标定 `speaker_framing` / `speaker_focus`（有出镜口播必做）**：先运行 `"$SVP_PYTHON" "$SVP_ROOT/.agents/skills/short-video-pipeline/scripts/qc_video.py" probe-speaker-focus --video <源口播片> --update-plan script/storyboard.json` 自动测出主讲人面部水平中心百分比 `face_cx_pct`、头顶 `head_top_v`、下巴 `chin_v` 与头脸跨度 `span_v = chin_v - head_top_v`（并抽 1 帧复核背景净区右界 `clean_bg_right_u`）。所有槽位 `<video>` 切近景（如 `C3` 阶梯跳推）时必须按 `probe-speaker-focus` 给出的 `recommended_object_position` 对齐 `face_cx_pct`，使人脸中心稳落在画布 `x = 320..650px`（头脸右缘 `≤ 915px`）居中安全带（严禁右偏撞进 `x > 930px` 点赞禁区！）。**若 `span_v > 0.42`（中近景大头原片），严禁强缩塞入 `PF4` 人后巨字，须改用 `PF1/PF2/PF3/PF5`**；
+   - **① 口播源片逐镜头人脸摆动包络与智能防出框景别标定 `speaker_framing` / `speaker_focus`（有出镜口播必做）**：先运行 `"$SVP_PYTHON" "$SVP_ROOT/.agents/skills/short-video-pipeline/scripts/qc_video.py" probe-speaker-focus --video <源口播片> --update-plan script/storyboard.json`（以 `≥ 1.5 fps` 密集采样覆盖全片有效口播切片）自动测出全片与逐镜头 `[t_in, t_out]` 内主讲人面部水平摆动包络中点 `face_cx_pct`（`[face_cx_min_pct, face_cx_max_pct]`）、头顶 `head_top_v`、下巴 `chin_v`、头脸跨度 `span_v = chin_v - head_top_v` 与推荐构图 `recommended_framing`。所有口播 `<video>`（含 `#main-stage`、`#cutout-fg`、`#triptych-*`）必须按 `recommended_object_position` 将摆动包络中心严格对齐画布正中 **`x = 540px`**（全屏/`L1-Comfort` 稳态人脸中心稳落在紧密对称安全带 **`x = 492..588px`［目标 `540px`］**，成片 `.mp4` 实测 3D FaceMesh 眉心 **`brow_cx_pct` 落在 `50.0% ± 4.8%`**、设计脸宽占比 `face_width_pct ≤ 44%`［机器硬门禁 `≤ 46%`］，且左右头缘距画布边缘均 **`≥ 120px`**），**二次 CSS 缩放硬上限 `≤ 1.06`（`span_v > 0.36` 大头片锁死 `scale: 1.00`）**；若实测 `16:9` 源片机位过近（`recommended_framing == "comfort_midshot"`，即 `span_v > 0.38` 或折算脸宽 `> 440px` 或摆动贴边 `< 120px`），自动切换 **`L1-Comfort` 居中 `3:4–4:5` 舒适中景 + 上下同源高斯虚化柔和过渡**防大脸出框；若 `span_v > 0.42` 严禁做 `PF4` 人后巨字；
    - **② 逐镜零复读「真实台词时间戳 → `local_t` → 锚点短词动效」同步表 `cue_sync_map`（先锁 `subtitles.html` 再写分镜，杜绝音画两张皮与复读机回声）**：列出落在本镜 `[clip_at, clip_end]` 内的每条字幕 `cue_start`、换算后的镜内精确触发秒数 **`local_t = round(cue_start - clip_at, 2)`**、提炼自本镜口播原话的 **`≤ 5` 字核心锚点词或真实数值**（与同期底部字幕词面重合度须 `< 50%`，严禁在顶部或胸前挂横幅原样照抄底部字幕！整屏总字数 `≤ 28` 字）与对应去框化（Boxless）动效动作。**严禁跨镜借用上一镜或下一镜台词，严禁生造原话没提过的脑补长词组，严禁拍脑袋填等差延迟或留 `> 1.0s` 空黑框等字！**
    - 入口 A、B：总长 15–30 秒，5–8 镜；第一镜按 `H1–H6` 在 1.5–3 秒内砸出核心冲突或结果，最后一镜按 `O1–O4` 给一句干脆收束。
    - 入口 C：镜数、每镜时长、叙事作用按步骤 2 记下的结构来，文案按新主题重写，不照抄原文案。
@@ -223,7 +225,9 @@ runs/<YYYYMMDD-HHMM>-<话题短名>/
 
 **先整篇读 `openfilm skill media`**（先 source `env.sh`，再在目标 `film/` 目录里执行 `openfilm skill media`）及 [references/sourcing.md](references/sourcing.md)。
 
-> **前置动作**：OpenFilm 执行 `openfilm get --take` 前若要求目录已是项目（否则报 `is not in a project`），先在运行目录 `film/` 里放一个最小骨架 `film.html`（声明 `1080×1920` viewport），再调用 `openfilm get --take`，全程带 `OPENFILM_NO_BROWSER=1`。具体命令写法以 `node_modules/openfilm/manual/` 为准。
+> **前置动作**：OpenFilm 执行 `openfilm get --take` 前若要求目录已是项目（否则报 `is not in a project`），先在运行目录 `film/` 里放一个最小骨架 `film.html`（声明 `1080×1920` viewport），再调用 `openfilm get --take`，全程带 `OPENFILM_NO_BROWSER=1`。具体命令写法以 `openfilm skill media`（即 `node_modules/openfilm/plugins/media/skills/media/SKILL.md`）与 `openfilm get <what> --help` 为准。
+>
+> **OpenFilm 库与署名（0.5.0 起）**：`music-search` / `sfx-search` / `sticker` 搜的已不只是 OpenFilm 自带 CC0 库，还包括社区（Community）素材包；多数仍是 CC0，但许可要求署名的条目在 `--take` 时会写进项目的 `film/CREDITS.md`。这份文件**不得删除**，并须把同一许可与署名信息同步记进 `film/assets/credits.json`；要求署名的素材，交付时在文案/说明里保留署名，做不到就换 CC0 素材。另新增 `get sts`（保留语气的换声，需在 Studio 接入对应服务、可能计费，用前先征得用户同意）。
 
 按每镜的内容类型分流取素材，选最匹配的通道，不要硬套单一路径。
 
@@ -250,7 +254,7 @@ runs/<YYYYMMDD-HHMM>-<话题短名>/
 约束：
 
 - 不生成真实人物的肖像、真实品牌的标志、伪造的新闻画面或截图。
-- 新闻/科技发布类素材只取**官方新闻室、官方博客、官方频道发布/Demo（≤6 秒）或权威媒体原文的无水印真实配图与截图**，并在画面角落或说明中清晰标注来源（如“来源：Microsoft USB Blog”）。中文二次报道配图常带媒体水印且分辨率偏低，遇到海外科技大厂发布时须溯源到官方原博抓无水印高清图。
+- 新闻/科技发布类素材只取**官方新闻室、官方博客、官方频道发布/Demo（≤6 秒）或权威媒体原文的无水印真实配图与截图**，并在 **`x = 540px` 水平中轴线上**（`left: 0; width: 100%; justify-content: center; text-align: center`，如顶部居中刊头微标带 `y = 168–196px` 或图卡下方水平居中来源行）或发布说明中清晰标注来源（如“来源：Microsoft USB Blog”）；**严禁将品牌角标 `fx-brand-badge.html`、账号 IP 水印、来源标注（`来源：xxx`）或冷开标题浮层（`s00-cold-hook.html`、`ov-*.html`）锚定在左上角或任何屏幕角落（如 `left: 60–72px`）**。中文二次报道配图常带媒体水印且分辨率偏低，遇到海外科技大厂发布时须溯源到官方原博抓无水印高清图。
 - 不把别人的二次创作短视频成片、搬运片段或带平台/图库水印的画面当素材。CreatorHub 采集和下载到的参考视频只进 `ref/`；通用图库素材只取无水印、允许免费使用的公开源。
 - 会另外收费的生成或付费素材（OpenFilm 标了 at a cost 的、外部付费服务）先告诉用户费用并等同意。agent 自带的搜索和生成能力不在此列。
 - 某一镜的搜索或生成失败、不可用时，改用代码画面，流程继续。
@@ -258,35 +262,45 @@ runs/<YYYYMMDD-HHMM>-<话题短名>/
 
 ## 步骤 5：剪辑和渲染
 
-**先读 `node_modules/openfilm/SYSTEM_PROMPT.md`（或无参运行 `openfilm`）、整篇读 `openfilm skill film`（兼容 `edit`），并完整对照 [references/editing-styles.md](references/editing-styles.md)（十大风格与 34 项剪辑刀法）与 [references/editing-vfx.md](references/editing-vfx.md)（Boxless 四定律、10 轨标准栈、42 项特效原语、零胶囊字幕与两段式混音）** 建项目、写 `film.html` 和页面、用 `openfilm look` 看画面。
+**先读 `node_modules/openfilm/SYSTEM_PROMPT.md`（或无参运行 `openfilm`，它会列出内置 skill）、整篇读 `openfilm skill film`（即 `node_modules/openfilm/plugins/film/skills/film/SKILL.md`；OpenFilm 0.5.0 起内置 skill 只有 `film`、`media`、`canvas`，旧的 `edit`、`color` 已移除，调色统一按 `plugins/film/SPEC.md` 的 `--of-lut`；`openfilm skills` 只列用户自装 skill，列不出内置的属正常），并完整对照 [references/editing-styles.md](references/editing-styles.md)（十大风格与 34 项剪辑刀法）与 [references/editing-vfx.md](references/editing-vfx.md)（Boxless 四定律、10 轨标准栈、42 项特效原语、零胶囊字幕与两段式混音）** 建项目、写 `film.html` 和页面、用 `openfilm look` 看画面。
 
 本工作区的约定：
 
 - 每条命令都在目标 `film/` 里执行（单片为 `runs/<目录>/film/`，入口 E 为 `master/film/` 或 `variants/vN-<风格>/film/`），先在根目录或按对应层级 source `env.sh`，直接调用 `openfilm`（即 `"$SVP_ROOT/node_modules/.bin/openfilm"`，避免硬写 `../../../` 在入口 E 深层目录失效）。
 - 项目就建在运行目录的 `film/`（入口 E 建在各自 `master/film/` 或 `variants/vN-<风格>/film/`），不用 OpenFilm 默认的项目位置。
-- 画面统一固定为竖版 `1080×1920`（不制作横版视频）；**竖屏三平台四向安全区（硬红线）**：顶部留 `≥180px`（避开状态栏/灵动岛/顶部导航）、底部留 `≥360px`（`y ≤ 1560px`，严禁任何底卡、落款或字幕掉入 `y > 1560px` 遮挡死区）、**右侧留 `≥150px`（`x = 930..1080, y = 850..1500` 为点赞/评论/收藏按钮禁区，中下半屏卡片的可读文字、勾选框、徽章与出处必须稳控在 `x ≤ 920px`）**；主视觉和标题控制在 2 行以内，单行字幕严控 `≤14–15` 汉字，不遮挡、不折出第 3 行。
-- **人脸构图、PiP 分屏与防 PPT 感约定**：
-  - 全屏 16:9 裁 9:16 口播叠加底部浮卡时，必须通过上提构图（如 `scale(1.08–1.10) translateY(-5%)`）让人物下巴稳在 `y ≤ 1120px` 以上，浮卡置于下巴以下且 `y ≤ 1540px`，**严禁卡片切嘴或糊住下巴**；
-  - **`speaker-pip` 画中画五官完整保留与原子同帧同步硬规（严禁扁框切嘴、严禁提前淡出留空心圈）**：画中画 `<video>` 在计入 `object-fit: cover` 与稳态 `clip-path` 后，源片纵向保留区间必须满足 **上界 `v1 ≤ 0.22` 且下界 `v2 ≥ 0.72`（严禁切在嘴唇或下巴以上！）**；**圆环/圆角边框必须 100% 直接写在 `film.html` 的 `<video>` 自身样式上（严禁在底层 `scenes/*.html` 内画 `.badge-ring / .pip-frame` 静态空壳框，且顶栏标题移出 `#cam` 防运镜漂移），严禁给 `speaker-pip` 挂载独立 `fade`，起止必须精确锁死宿主页面 `[host_start, host_end - 0.001)` 同帧进退（连续白板页用一条连续 `<video>` 贯通，跨场叠化统一在顶层 `fx-transitions` 整幅同步控制）**；
+- 画面统一固定为竖版 `1080×1920`（不制作横版视频）；**竖屏三平台 `540px` 双侧等距对称避让铁律、零角落徽标、内部中轴对称与可视区垂直居中平衡（硬红线）**：画布水平中轴固定为 **`x = 540px`（`50.0%`）**；顶部留 `≥ 160–180px`（避开状态栏/灵动岛/顶部导航）、底部留 `≥ 360–380px`（图文内容底界 `y ≤ 1540px`、字幕硬底界 `y ≤ 1560px`，严禁任何底卡、落款或字幕掉入 `y > 1560px` 遮挡死区）。**全片一切顶层容器、图卡、分屏框、`film.html` 有框 B-roll `<video>`/`<img>`/`<iframe>`、`speaker-pip`、顶部刊头徽标（`fx-brand-badge.html`）、冷开大字浮层（`s00-cold-hook.html`、`ov-*.html`）、动态贴纸与字幕 `.wrap` 必须严格满足 `left_margin == right_margin`**（顶层容器与媒体框 `|cx - 540px| ≤ 6px` 且 `|left - right| ≤ 6px`；字幕 `.wrap` `|cx - 540px| ≤ 4px` 且 `|left - right| ≤ 4px`、`padding-left == padding-right`；`speaker-pip` 可见窗 `|vis_cx - 540px| ≤ 8px`）：
+  - **上半屏区（`y = 160..850px`，高于平台右侧互动按钮栏）**：双侧对称边距 **`left = right ≥ 84px`**（推荐 `84–96px`，净宽 `888–912px`，`cx = 540px`）；
+  - **下半屏区（`y = 850..1540px`，与右侧点赞/评论互动图标栏 `x = 945..1080px` 同高段）**：**左右两侧边距必须等量同步内缩** **`left = right ≥ 135px`**（推荐 `135–150px`，净宽 `780–810px`，横跨 `x = 135..945px` 或 `150..930px`，`cx = 540px`），**严禁保持 `left = 64–84px` 而单侧缩减右边至 `right = 150–188px`（如 `left: 68px; width: 844px` 或 `left: 84px; width: 828px`）造成「左紧右空」**！
+  - **零角落角标/水印与容器内部中轴对称**：严禁将 `fx-brand-badge.html`、账号 IP 水印、来源标注（`来源：xxx`）或冷开钩子锚定在任何画面角落（`left: 60–72px`），常驻 IP/Logo 微标与来源说明必须落在 **`x = 540px` 水平中轴线**（`left: 0; width: 100%; display: flex; justify-content: center; text-align: center`，如顶部刊头 `y = 168–196px` 或底部居中来源行）；居中外框内部的顶层眉标/主标题/副标（`.eyebrow`/`.kicker`/`.main-title`/`.hero`/`.sub-strip`）必须 `text-align: center; align-items: center`，分割线 `.rule` 必须 `margin: ... auto; transform-origin: center`，单列宽横幅（`width ≥ 680px`）严禁使用单侧 `border-left: 3–9px solid` 色条（仅双列/多列对称网格单元格内允许局部左对齐），且 `<canvas>` / SVG / `#cam` 缩放原点必须严格锚定 **`540`（`W * 0.5`，`transform-origin: 540px ...`）**（严禁硬编码 `450..529`）；独立图解/数据/金句页在有效可视区 `y = 180..1300px`［无字幕页 `180..1540px`］内采用 Flex/Grid 水平+垂直双居中；主视觉和标题控制在 2 行以内，单行字幕严控 `≤13` 汉字，不遮挡、不折出第 3 行。
+- **人脸构图（克制缩放 `≤1.06` + `492..588px` 稳态与成片 `.mp4` `50%` 眉心中轴）、居中 PiP 分屏与防 PPT 感约定**：
+  - 全屏 16:9 裁 9:16 口播严禁强叠 `scale(1.08–1.10)` 二次硬放大！常规基准固定 `scale: 1.00`、一切运镜/阶梯跳切硬上限 **`≤ 1.06`**（`span_v > 0.36` 大头片锁死 `scale: 1.00`），按 `probe-speaker-focus`（`≥ 1.5 fps` 密集采样）逐镜头摆动包络中点对准 `x = 540px`（全屏/`L1-Comfort` 稳态人脸中心稳在 **`x = 492..588px`［目标 `540px`］**，成片 `.mp4` 实测 3D FaceMesh 眉心 **`brow_cx_pct` 落在 `50.0% ± 4.8%`**、`face_width_pct ≤ 44%`［硬门禁 `≤ 46%`］，且左右头缘距边均 **`≥ 120px`**）；**若 `16:9` 源片机位过近（`span_v > 0.38` 或折算脸宽 `> 440px` 或摆动贴边 `< 120px`），自动切换 `L1-Comfort` 居中 `3:4–4:5` 舒适中景视窗 + 上下同源高斯虚化柔和过渡**，优先保住完整头肩与手势不出框；
+  - **`speaker-pip` 画中画 `540 ± 8px` 水平正中对齐、五官完整保留与原子同帧同步硬规（严禁放左上角偏左、严禁扁框切嘴、严禁提前淡出留空心圈）**：画中画 `<video>` 可见窗口必须**严格水平居中落在 `540 ± 8px`（`|vis_cx - 540px| ≤ 8px`，成片框内人脸眉心落在 `540 ± 24px`）**（废除 `left: 64px/68px` 左上角偏置！与下方居中配套图文整体在 `y = 180..1300px` 内垂直居中平衡），在计入 `object-fit: cover` 与稳态 `clip-path` 后，源片纵向保留区间必须满足 **上界 `v1 ≤ 0.22` 且下界 `v2 ≥ 0.72`（严禁切在嘴唇或下巴以上！）**；**圆环/圆角边框必须 100% 直接写在 `film.html` 的 `<video>` 自身样式上（严禁在底层 `scenes/*.html` 内画 `.badge-ring / .pip-frame` 静态空壳框，且顶栏标题移出 `#cam` 水平居中），严禁给 `speaker-pip` 挂载独立 `fade`，起止必须精确锁死宿主页面 `[host_start, host_end - 0.001)` 同帧进退（连续白板页用一条连续 `<video>` 贯通，跨场叠化统一在顶层 `fx-transitions` 整幅同步控制）**；
   - **音画字逐句 `local_t` 卡点同步与零复读硬规（严禁 `t=0` 满屏摊牌、空黑框等字、复读横幅与生造词）**：编写 `scenes/*.html` 前必须先锁定 `scenes/subtitles.html` 精确时间戳，按 `local_t = cue_start - clip_at` 驱动每个无框大字、锚点短词与数据图解随口播字头（`-0.05s..+0.15s`）干脆入场；**严禁在 `t=0` 把全镜多块文字一次性静态亮出提前剧透，严禁画一个空黑框冷等 `>1.0s` 才出字，严禁在顶部或胸前挂横幅复读底部字幕（同期词面重合度须 `< 50%`），严禁编造口播未提的脑补长词组（单锚点 `≤ 5` 字、整屏 `≤ 28` 字），且固定高 `space-between` 容器严禁跨镜漏写子块导致版面塌陷**；
   - 严禁对未出场元素使用 `opacity: 0.18–0.40` 灰暗幽灵预显（未讲到前保持 `opacity: 0`，命中瞬间干脆入场）；正文最小字号 `≥28px`，禁止 `overflow: hidden` 容器内容溢底裁切；
   - **精剪蒙太奇、去框化 Boxless 特效、光学调色抠像与零胶囊字幕硬规（细则见 [references/editing-styles.md](references/editing-styles.md) 与 [references/editing-vfx.md](references/editing-vfx.md)）**：
     1. **EDL 精剪与黄金 3 秒冷开**：即使输入来自 `已粗剪/`，也必须按 `D1–D5` 裁除开头暖场搭话、推眼镜冷场与口头禅，按 `H1–H6` 做出前 3 秒冷开；严禁在句子中途把连续口播 `<video>` 假切碎凑 ASL；凡 `time_slices` 删句产生的非连续跳切点，必须用 `JL3` 全屏 B-roll 覆盖或 `TR1–TR6` 视觉转场遮切，严禁同机位硬蹦脸；
     2. **具象业务动效、纯 `frame(t)` 确定性与防半屏死黑铁律**：`master` 与 `v1–v3` 允许围绕当句真实案例构建具象业务容器（对话气泡、商品卡、白板树、对比表，由 `qc_video.py` 双通道扫描 DOM 与 `<script>` 校验业务实体词锚定；`04-v4` 电影独白槽严禁一切 UI 图表）；严禁无真实数值（`%`/倍数/金额/年份）伪造进度条；`scenes/*.html` 严禁出现 CSS `transition` 或 `setTimeout/setInterval`；`L3` 上分屏视频须避让顶部 `y < 180px` 状态栏，下半屏 `y = 720..1300px` 严禁留超半屏死黑空洞；
     3. **3D 调色 LUT 与光学同源虚化抠像**：将选定 `.agents/skills/short-video-pipeline/assets/luts/*.cube` 拷入 `film/looks/`，所有出镜人物 `<video>` 必挂 `--of-lut: url(looks/*.cube)` 与克制 `--of-beauty-*`（戴眼镜必开 `--of-beauty-protect-glasses: 1`）；凡开启 `--of-cutout: 1`（单段控 `≤4.2s`），底层 `main-stage` 必须垫同源 `<video>` 高斯虚化底（`--fx-blur: 24px` + 压暗，严禁直接垫纯 CSS 黑/深色渐变导致发丝溢绿），人物容器 `width ≥ 1080px`（严禁窄框悬空斩断双肩）并配 `--of-cutout-despill: 0.65`；`PF4` 人后巨字仅限 `span_v ≤ 0.42` 远中景且头顶下沉 `y ≥ 640px` 后的 2–4 字单行短词；商业纪实/白板/电影风严禁挂廉价 Emoji 动态贴纸；
-    4. **`SUB1–SUB6` 零胶囊框字幕矩阵**：全风格严禁在 `subtitles.html` 使用 `.pill` 半透明圆角底盒！字号 `≥ 40px`（高冲快剪 `52–58px`），单屏净汉字 `≤ 13` 字（严禁单屏含句中逗号拼两短句），标点绝不包进高亮 `<em>/<b>`，全片带高亮词字幕占比控在 `25%–40%`；
+    4. **`SUB1–SUB6` 全系水平居中 · 零胶囊框 · 零左竖条 · 零句末裸标点字幕矩阵**：全风格（含 `SUB1`）强制 `.wrap` 满足 `|left - right| ≤ 4px`、`|cx - 540px| ≤ 4px` 且 `padding-left == padding-right`（推荐 `left: 0; width: 100%; padding: 0 96px; text-align: center`），严禁在 `subtitles.html` 使用 `.pill` 半透明圆角底盒或 `.bar` / `border-left` 左侧强调竖条！字号 `≥ 40px`（高冲快剪 `52–58px`），单屏净汉字 `≤ 13` 字（严禁单屏含句中逗号拼两短句，**严禁词条末尾保留裸标点 `？ ? ！ ! 。 ， , ： : ； ;` 把文字往左挤**，须剥除或包入零宽 `.hang-punct`），标点绝不包进高亮 `<em>/<b>`，全片带高亮词字幕占比控在 `15%–38%`；
     5. **B-roll 运镜解耦、横竖视窗构图与跨轨 `1ms` 精准防叠影**：凡动态 B-roll `<video>` 自身已含运镜或微晃，**严禁再叠加 CSS `scale(...)` 缩放推镜**（防双重运镜放大背景晃动）；非锁死三脚架的 `16:9` 横屏视频优先放入 `L3` 上半屏实景窗或 `L6` 受控宽银幕窗（`S04` 全片窄遮幅封顶 `≤30%`，必配 `L1/PF3 + L4 三联画 + L5 纯 Canvas 光影场`）；跨 `<section>` 切换同主体口播时按 OpenFilm 半开区间将上轨切出点设为 `next_at - 0.001`（减 `1ms` 消除浮点尾差且零掉帧，严禁提前 `≥0.1s` 收口），连续同机位禁拆段复用同套缩放动画，大景别/亮度跳变必配 `TR1–TR10` 声画成对转场。
 - 横屏官图或带文字的演示图放进竖屏卡片时，优先 `object-fit: contain` 配和谐底色，避免 `cover` 裁断左右文字；每个含图片的页面在 `window.film.ready` 里等待 `document.fonts.ready` 和全部 `<img>` 解码完成。
 - 同轨首尾相接的 `<iframe>` 不要给切入镜加 `opacity: 0 → 1` 的 `fadeIn`（切点首帧会露黑底并触发 `openfilm look --full` 黑帧告警）；让页面内部由 `frame(t)` 驱动元素入场即可，若确实需要叠化转场须分放上下两轨并重叠。
+- **OpenFilm 0.5.0 起 `film.html` 新属性与页面确定性补充（以 `openfilm skill film` 与 `plugins/film/SPEC.md` 为准）**：
+  - 倒放镜头直接给 `<video>` 加裸属性 `reverse`（`#t=in,out` 仍按升序写、`speed` 保持正值），**不再用 ffmpeg 另存倒放文件**；一个文件里有多条音轨（如麦克风与系统声分轨的录屏）时用 `<audio src="x.mp4#t=12,15&track=2">` 按编号取轨；只有声音没有画面的 `.mp4`（如歌曲）写成 `<audio>`，不要写成 `<video>`。
+  - `disabled` 表示用户在 Studio 里关掉了这个片段（不显示、不出声、位置保留），不要擅自删改；`overrides` 现在同时装用户改动和 Motion 关键帧，没打算改的条目原样保留。用户可在 Studio「Version history」里 Save version / Restore this version，大改 `film.html` 前可提醒用户先存一个版本。
+  - 页面里的 WebGL 在 `frame` resolve 前必须等 GPU 画完（`gl.readPixels` 读 1 个像素，或 `fenceSync` 轮询；WebGPU 用 `await device.queue.onSubmittedWorkDone()`），`gl.finish()` 在 Chromium 里不等；单帧耗时长的页面分段 `await` 并调用 `window.filmHost?.progress?.()`，否则约 60 秒无进度会被宿主判失败。
+  - 2D `<canvas>` 需逐像素可复现或要用 `getImageData` 回读时，用 `getContext('2d', { willReadFrequently: true })` 显式声明（不需要时写 `false`，不写的话 Chromium 第二次回读会把画布切到 CPU，画面会变）；**跟随镜头推拉的文字固定一个 `font-size`，用 `transform` / `ctx.scale` 缩放**，不要逐帧改字号，确需改字号时按 `1/32px` 以上步进，否则 `KT` 巨字推拉会逐帧抖动半像素。
+  - `frame(t, how)` 的第二个参数 `{ sample, samples, preview }`：`preview` 为真时（Studio、`look`）可以画粗一点，正式渲染画全；运动模糊用 `render --blur`（默认 8 采样，渲染耗时按倍数增加，仅高速甩镜/转场短片按需，经 `svp_concurrency.py render ... -- --blur` 透传）。
 - **无延迟标准字幕写法**：`subtitles.html` 禁止在正序 `for` 循环中用 `t <= c[1] + 0.12/0.14` 直接 `break`（相邻紧密台词会被前句拖尾卡住 3–4 帧并吞掉入场动画）；统一按 `Math.min(c[1] + 0.12, nextStart - 0.001)` 截断尾延或逆序匹配，并确保跨镜切点字幕不串台。
 - **两段式广播级混音管线（严禁干声裸进限幅器、蚊子哼 BGM 与幽灵/错配音效）**：
   1. **人声轨挂 `prepare-voice` 压缩润色母带**：`<section id="voice-track">` 统一引用等长零偏移 `voice-treated.m4a`（`volume="1.0"`），画面轨 `<video>` 统一设 `volume="0"` 防双轨相位梳状滤波；
   2. **音效先归一化、按事件簇分层铺设**：入 `film.html` 前先跑 `"$SVP_PYTHON" "$SVP_ROOT/.agents/skills/short-video-pipeline/scripts/qc_video.py" probe-audio assets` 核验响度；已过 `normalize-sfx`（`-3.0 dBTP`）的音效按三档配比落轨（重音 `Sub Hit / Riser` `volume="0.32..0.45"`、转场 `Whoosh / Shutter` `0.22..0.32`、微拟音 `Paper / Tick` `0.14..0.22`，严禁混后低于 `-35 LUFS` 沦为幽灵音效），按 `0.35s` 事件簇计密度（支持 `Whoosh + Hit` 双层复合，商业严肃词严禁配微信气泡音 `pop/bubble`）；
   3. **渲染前必跑 `build-bgm-bed` 生成自动闪避 + 抽空留白铺底床**：写完 `film.html` 人声轨后，执行 `"$SVP_PYTHON" "$SVP_ROOT/.agents/skills/short-video-pipeline/scripts/qc_video.py" build-bgm-bed --film-dir . --bgm assets/<raw-bgm> --out assets/bgm-bed.m4a --drops "<t1:t2>"`（自动对高动态 BGM 预稳压、执行前 2.5s Cold Open 推进、口播期间侧链闪避压低 `5–6 dB`、气口自然回弹与金句前 `Silence Drop` 抽空留白），`<section id="bgm">` 直接挂单一 `assets/bgm-bed.m4a`（`volume="1.0"`，严禁另建 `bgm-tail` 裸片段或铺 `-37 LUFS` 蚊子哼配乐），确保成片 `-14 LUFS`、`True Peak ≤ -1.0 dBTP`、**零砖墙削波过载（`0..-2dB` 贴顶采样 `≤ 85/s`；`≥30s` 长片推荐 `LRA 4.0–8.5 LU`）**。
+  4. **交付响度由本工作区显式指定（OpenFilm 0.5.0 行为变化）**：OpenFilm 0.5.0 起 Studio 预览与导出按混音原样输出、不再默认拉到 `-14 LUFS`，`openfilm render` 也只在显式传 `--loudness` 时才做响度归一。本工作区的交付响度属于「用户指定的交付响度」，一律经 `svp_concurrency.py render` 渲染（它固定显式传 `--loudness`，默认 `-15` 预留真峰值余量），不要裸跑不带 `--loudness` 的 `openfilm render` 当成片；渲染前可在 `film/` 里跑 `svp_concurrency.py look --film-dir . -- --loudness=-14` 查看当前混音离目标还差多少，先用各片段 `volume` 把混音本身调对，再交给渲染归一。
 - **首尾气口与完整收尾硬约定（杜绝残句开篇、半句截断与无结尾感）**：独立成片与切片首句前 `0.8s` 内严禁残留无前文废语（「像我刚刚讲的」「反而是」「那这个」等）；末句必须落在**完整语义句号/明确结论点**上（严禁截断在转折词/引子/破折号半句上或切入下句起音，末句人声加 `30–50ms` 微淡出）；末段须具备清晰视觉收尾落版（最后核心信息停留可读 `≥1.5s`），并在末句落音后留约 `0.6–1.2s` 视觉余韵配合 BGM 自然淡出（片尾最后 `0.35s` 不得存在 `> -25 LUFS` 的未落音截断人声）。
 - 无头或批处理跑命令时统一加环境变量 `OPENFILM_NO_BROWSER=1`，且不要调用 `openfilm open`，避免拉起多余窗口或干扰机器上其他会话正在使用的全局 OpenFilm。
 - 渲染与满血硬件加速：
-  - 若源口播视频高于 `1440p`（如 4K `3840×2160`）或关键帧间隔 `> 0.5s`，送入 `film/assets/`（或入口 E 的 `master-assets/clips/`）前先用显卡硬解硬编一次性转出 **快解工作母版**：`ffmpeg -hwaccel cuda -i <源片> -vf "scale=-2:1440" -c:v h264_nvenc -preset p5 -cq 18 -g 8 -c:a copy <目标母片.mp4>`（无 NVIDIA 独显时降级 `-c:v libx264 -preset superfast -crf 16 -g 8`）。`2560×1440` 对竖屏 `1080×1920`（含跳切推镜）无损，且 `-g 8`（`0.26s` 关键帧）可直接命中 OpenFilm `≤0.5s` 快解免检线，省去浏览器硬啃 4K 与各片重复生成 `.film/cache/seek/` 缓存的开销。
+  - 若源口播视频高于 `1440p`（如 4K `3840×2160`）或关键帧间隔 `> 0.5s`，送入 `film/assets/`（或入口 E 的 `master-assets/clips/`）前先用显卡硬解硬编一次性转出 **快解工作母版**：`ffmpeg -hwaccel cuda -i <源片> -vf "scale=-2:1440" -c:v h264_nvenc -preset p5 -cq 18 -g 8 -c:a copy <目标母片.mp4>`（无 NVIDIA 独显时降级 `-c:v libx264 -preset superfast -crf 16 -g 8`）。`2560×1440` 对竖屏 `1080×1920`（含跳切推镜）无损，且 `-g 8`（`0.26s` 关键帧）可直接命中 OpenFilm `≤0.5s` 快解免检线，省去浏览器硬啃 4K 与各片重复生成 `.openfilm/cache/seek/` 缓存的开销（OpenFilm 0.5.0 起工具目录由 `.film/` 改名为 `.openfilm/`，属工具私有，不要手改或提交）。
   - `--of-cutout: 1`（AI 实时人物抠像）仅在需要「人后立大字 / 电影浅景深虚化」的高潮短镜头（单段控 `≤4.2s`）按需开启，普通全屏口播与顶部常规 PiP 小窗严禁全程常驻挂 `--of-cutout: 1`。
   - **Windows 全域浏览器/GPU 令牌桶与渲染前 3 秒预检（强制走 `svp_concurrency.py`）**：因 OpenFilm 原生 `browser-memory.mjs` 在 Windows 下无内存看门狗，所有渲染、抽帧预览与 Playwright 封面截图统一走工作区并发控制器，把全机 Chromium 进程硬封顶在 **`≤ 8` 个**（重渲染池 `2` 槽 × `--workers 3` + 轻量预览池 `2` 槽，内置进程创建时间核验清僵尸锁与 `< 3.5 GB` 可用内存熔断）：
     - **渲染前 3 秒预检 + 双路 GPU 信号量渲染**：`"$SVP_PYTHON" "$SVP_ROOT/.agents/skills/short-video-pipeline/scripts/svp_concurrency.py" render --film-dir . --out ../output/<成片名>.mp4`（自动先执行 `qc_video.py preflight-film` 静态与并行 B-roll 预检，未过预检立即拦截零显卡白跑；单路独占且空闲内存 `≥7.5GB` 时自动升 `--workers 4`，双路并发时自动锁 `--workers 3`）；
@@ -295,17 +309,17 @@ runs/<YYYYMMDD-HHMM>-<话题短名>/
 出片前自检，全部通过才能进入发布：
 
 - 每镜至少用 `svp_concurrency.py look` 看一帧：文字不出框、不折超 2 行、不遮挡、没有错字、无媒体水印、无音频告警。
-- **自动化声画、双通道语义锚定、主讲人居中焦点、像素级空洞拦截、光学抠像、B-roll 五检、API 素材六维签收与安全区红框门禁（必跑）**：执行 `"$SVP_PYTHON" "$SVP_ROOT/.agents/skills/short-video-pipeline/scripts/qc_video.py" audit-render --video ../output/<成片>.mp4 --film-dir . --out-dir ../output/check`，确认 `qc-report.json` 零 `hard_failures`（校验 1080×1920、真峰值 `≤ -1.0 dBTP`、`prepare-voice` 前置润色与合规哔声已挂载且零砖墙削波过载、BGM 非蚊子哼且含闪避/留白床、无幽灵静音或风格违禁音效、开头 3s 零暖场口头禅、无句中假跳切或未遮切同机位蹦脸、**主讲人近景人脸中心稳在 `x=320..650px`（右缘 `≤915px`）未偏入右侧点赞禁区、抽帧无下半屏 `>90%` 死黑空洞与顶栏 `y<136px` 分屏越界、双通道 `DOM+Canvas` 命中当句具体业务实体词且零 CSS `transition`/`setTimeout` 非确定性写法**、**全部补充视觉素材已在 `credits.json` 完成 `shot_id` + `fit_verified=true` + 具体 `fit_reason` 制作要求核验签收**、B-roll 4 线程并行硬检通过、出镜 `<video>` 已挂 `--of-lut`、`--of-cutout: 1` 已垫同源虚化视频底且 `width≥1080px`、`speaker-pip` 纵向 `v1≤22%` 且 `v2≥72%` 未切嘴、字幕零 `.pill` 胶囊框且字号 `≥40px` 单屏无句中逗号、末尾 `0.35s` 无截断人声、无底卡掉入 `y≥1540px`）；**并亲自打开 `output/check/safezone-grid.png`、`output/check/safezone-tail.png`、`output/check/safezone-cuts.png`、`safezone-broll.png`（如有）、`safezone-pip.png`（如有）与 `safezone-cutouts.png`（如有）目检**。单槽若未过检仅局部修补该槽（上限 `2` 次）。
+- **自动化声画、双通道语义锚定、双侧等距安全区、`1fps` 横纵向像素扫描、成片 `.mp4` 3D FaceMesh 眉心中轴、光学抠像、B-roll 五检与 API 素材六维签收门禁（必跑）**：执行 `"$SVP_PYTHON" "$SVP_ROOT/.agents/skills/short-video-pipeline/scripts/qc_video.py" audit-render --video ../output/<成片>.mp4 --film-dir . --out-dir ../output/check`，确认 `qc-report.json` 零 `hard_failures`（校验 1080×1920、真峰值 `≤ -1.0 dBTP`、`prepare-voice` 前置润色与合规哔声已挂载且零砖墙削波过载、BGM 非蚊子哼且含闪避/留白床、无幽灵静音或风格违禁音效、开头 3s 零暖场口头禅、无句中假跳切或未遮切同机位蹦脸、**全屏/`L1-Comfort` 主讲人稳态人脸中心落在 `x = 492..588px`［目标 `540px`，成片 `.mp4` 实测 3D FaceMesh `brow_cx_pct` 落在 `50.0% ± 4.8%`、`face_width_pct ≤ 44%`（硬门禁 `≤ 46%`）、左右头缘距边均 `≥ 120px`、`scale ≤ 1.06`］**、**`speaker-pip` 可见窗居中落在 `540 ± 8px`（框内人脸眉心 `540 ± 24px`）且纵向 `v1 ≤ 22%` & `v2 ≥ 72%` 未切嘴与首尾 `50ms` 像素存活**、**顶层容器/`#overlays`/`fx-brand-badge.html`/`film.html` 有框媒体满足双侧等距对称安全区（`|cx - 540px| ≤ 6px`、`|left - right| ≤ 6px`，上半屏 `y < 850px` `left = right ≥ 84px`［`888–912px`］、下半屏 `y ≥ 850px` 双侧同步内缩 `left = right ≥ 135px`［`780–810px`］，零角落徽标/水印，内部标题与 `<canvas>`/`#cam` 原点严格锚定 `540px`）**、**全系字幕居中（`.wrap` `|left - right| ≤ 4px`、`|cx - 540px| ≤ 4px`、零 `.pill` 胶囊框、零 `.bar` 左竖条、零句末裸标点、字号 `≥ 40px` 单屏无句中逗号）**、**`1fps` 抽帧扫描无下半屏 `>90%` 死黑空洞与顶栏 `y < 136px` 分屏越界，且图文帧横向 X 轴像素满足 `|RightMargin - LeftMargin| ≤ 42px` & `|x_centroid - 540px| ≤ 36px`**、**双通道 `DOM+Canvas` 命中当句具体业务实体词且零 CSS `transition`/`setTimeout` 非确定性写法**、**全部补充视觉素材已在 `credits.json` 完成 `shot_id` + `fit_verified=true` + 具体 `fit_reason` 制作要求核验签收**、B-roll 4 线程并行硬检通过、出镜 `<video>` 已挂 `--of-lut`、`--of-cutout: 1` 已垫同源虚化视频底且 `width≥1080px`、末尾 `0.35s` 无截断人声、无底卡掉入 `y≥1540px`）；**并亲自打开 `output/check/safezone-grid.png`、`output/check/safezone-tail.png`（对照青色 `x = 540px` 中轴准星与下半屏双侧 `x = 0..135` / `945..1080` 对称安全线核验零偏左）、`output/check/safezone-speaker-faces.png`（核验成片口播/PiP 3D FaceMesh `50%` 眉心中轴）、`output/check/safezone-cuts.png`、`safezone-broll.png`（如有）、`safezone-pip.png`（如有）与 `safezone-cutouts.png`（如有）目检**。单槽若未过检仅局部修补该槽（上限 `2` 次）。
 - 渲染完成后对成片执行 `openfilm look --full` / `ffprobe`：1080×1920、时长与分镜一致、有音轨、无黑帧/闪屏。
 - 入口 C：对照 `ref/out/VIDEO.md`，结构和节奏对得上，且成片里没有原片的任何画面和声音。
 
-自检的记录存进 `output/check/`：`openfilm look` 存下的帧图复制一份进来，`qc_video.py` 产出的 `safezone-grid.png`、`safezone-tail.png`、`safezone-cuts.png`、`safezone-broll.png`（如有）、`safezone-pip.png`（如有）、`safezone-cutouts.png`（如有）、`qc-report.json` 与 `ffprobe` 输出 `ffprobe.json` 一并保留，每项检查的结论写进 `check.json`。
+自检的记录存进 `output/check/`：`openfilm look` 存下的帧图（在 `film/.openfilm/cache/look/` 下，命令输出会给出路径）复制一份进来，`qc_video.py` 产出的 `safezone-grid.png`、`safezone-tail.png`、`safezone-speaker-faces.png`（如有）、`safezone-cover-faces.png`（如有）、`safezone-cuts.png`、`safezone-broll.png`（如有）、`safezone-pip.png`（如有）、`safezone-cutouts.png`（如有）、`qc-report.json` 与 `ffprobe` 输出 `ffprobe.json` 一并保留，每项检查的结论写进 `check.json`。
 
 不合格就修到合格。修不好就停下报告，不发布。
 
 ## 步骤 6：文案、封面与分发
 
-本步骤按 **6.1 文案 → 6.2 封面（按需）→ 6.3 强制审核门禁 → 6.4 交付手动发布或 CreatorHub 自动发布** 依次执行。
+本步骤按 **6.1 文案 → 6.2 封面（按需）→ 6.3 强制审核门禁 → 6.4 交付用户手动发布** 依次执行。
 
 ### 6.1 撰写三平台文案（默认全部视频必做）
 
@@ -318,7 +332,7 @@ runs/<YYYYMMDD-HHMM>-<话题短名>/
 - **触发条件**：入口 E 默认开启封面（显式免封面时跳过），单片在用户附加「带封面」或要求做封面时启用 [references/cover-design.md](references/cover-design.md) 通用商业画报规范（`C1–C5` 五套拓扑）；未要求做封面时跳过。
 - **先整篇读 [references/cover-design.md](references/cover-design.md)** 执行四步工艺：
   1. **离线 478 点 3D FaceMesh 正对镜头自然神态筛帧（强制必跑 `qc_video.py select-cover-frames`）**：严禁盲抽固定秒数或句间吞咽气口废帧！先运行 `"$SVP_PYTHON" "$SVP_ROOT/.agents/skills/short-video-pipeline/scripts/qc_video.py" select-cover-frames --video <干净口播源片> --mode single|matrix --out-dir <输出目录>` 自动筛出**正对镜头（高 `cheek_sym`）、双瞳水平端正（`|roll| ≤ 8.5°`）、眼神正视镜头、口唇处于自然舒展舒适带（零吞咽内卷抿嘴/嘟嘴/露下排牙）**的高分原帧，亲自查看 `420×480` 五官放大检视表 **`face-zoom-sheet.jpg`** 与 `cover-frame-pool.json` 挑帧（入口 E 统一从全母片正脸池跨时段分配 15 张互不重复的正脸好帧，绝不硬抠子片侧脸）；
-  2. **人物头顶水平居中巨字标题与账号精确 IP 名绑定**：承接 `6.1` 两行 `cover_title`，**统一将封面字幕（两行主标题）放置在人物头顶上方区域、水平居中（`text-align: center`）**，人物头顶适当下移留出干净标题空间（严禁标题压额头/眉眼或沉在画面底部！）；**顶部居中刊头微标必须印对应账号精确 IP 名**（入口 E 严格绑定：`00=跨境AI十亿增长局`、`01=时奕聊AI经营`、`02=辰奕AI经营实战`、`03=老郑AI经营实战`、`04=老郑AI经营论`，严禁串台或自造栏目名！）；强制主标题字号：抖音 `≥ 104px`、小红书（`1242` 宽）`≥ 114px`、视频号 `≥ 100px`，禁用小胶囊标签堆砌，亮底 `RGB>185` 禁贴裸抠像；
+  2. **全图上部留白区上下垂直居中 + 光学水平居中标题与账号精确 IP 名绑定**：承接 `6.1` 两行 `cover_title`，**统一将封面标题组（居中账号 IP 微标 + 两行主标题）置于「画布顶边 `y = 0` ～ 人物发顶/画框顶」全图上部留白区内上下垂直居中 + 光学水平居中**（抖音优先整张 `9:16` 全图垂直居中不再留 `250px` 顶黑边；默认去除句末全角问号/感叹号或包入零占位悬挂标点防左挤；人像双眉中心严格对齐 `50%` 中轴线；严禁标题压额头/眉眼或沉在画面底部！）；**顶部居中刊头微标必须印对应账号精确 IP 名**（入口 E 严格绑定：`00=跨境AI十亿增长局`、`01=时奕聊AI经营`、`02=辰奕AI经营实战`、`03=老郑AI经营实战`、`04=老郑AI经营论`，严禁串台或自造栏目名！）；强制主标题字号：抖音 `≥ 104px`、小红书（`1242` 宽）`≥ 114px`、视频号 `≥ 100px`，禁用小胶囊标签堆砌，亮底 `RGB>185` 禁贴裸抠像；
   3. **严格输出三平台竖版封面精确像素尺寸**：
      - `douyin.png`：**`1080 × 1920 px`**（`9:16`）
      - `xhs.png`：**`1242 × 1660 px`**（约 `3:4` 超清竖版）
@@ -328,17 +342,16 @@ runs/<YYYYMMDD-HHMM>-<话题短名>/
 
 ### 6.3 发布前强制审核门禁
 
-> **强制门禁**：无论是交付用户手动发布，还是调用 CreatorHub 的 `POST /api/publish` 建任务，**都必须先按 [references/publish-audit.md](references/publish-audit.md) 完成逐平台发布前审核**（先以 `"$SVP_PYTHON" "$SVP_ROOT/.agents/skills/short-video-pipeline/scripts/qc_video.py" audit-render --video <成片> --film-dir <film/> --publish-json <publish.json> --out-dir <output/check>` 过完声画、Boxless 视觉、光学调色抠像、B-roll、零胶囊字幕、封面与诚实文案全量硬校验，再核验全部安全区检视拼图与分平台表单规则），并将结论写入 `publish/publish.json` 的 `audit` 字段。可无损自动修正的格式问题须修正并复审通过；存在未通过的硬阻断项时**严禁建任务或放行交付**。
+> **强制门禁**：交付用户手动发布前（以及日后恢复 CreatorHub 自动发布时建任务前），**都必须先按 [references/publish-audit.md](references/publish-audit.md) 完成逐平台发布前审核**（先以 `"$SVP_PYTHON" "$SVP_ROOT/.agents/skills/short-video-pipeline/scripts/qc_video.py" audit-render --video <成片> --film-dir <film/> --publish-json <publish.json> --out-dir <output/check>` 过完声画、Boxless 视觉、光学调色抠像、B-roll、零胶囊字幕、封面与诚实文案全量硬校验，再核验全部安全区检视拼图与分平台表单规则），并将结论写入 `publish/publish.json` 的 `audit` 字段。可无损自动修正的格式问题须修正并复审通过；存在未通过的硬阻断项时**严禁建任务或放行交付**。
 
-### 6.4 交付手动发布（默认）或按需 CreatorHub 自动发布
+### 6.4 交付用户手动发布（唯一路径）
 
-- **情况 A（默认路径）：本地过审交付手动发布（CreatorHub 默认停用，不启动/不调用 `:8000`）**
-  - 当前工作区默认停用 CreatorHub（且截至 `v0.6.0` CreatorHub 亦不支持为抖音、小红书、视频号上传自定义视频封面）。除非用户显式指令「启用 CreatorHub 自动发」，所有任务在通过 `6.3` 审核门禁后即停下收口：`run.json` 记 `status: "made"`，`publish/publish.json` 记 `publish_mode: "manual_with_covers"`（有定制封面时）或 `"manual_delivery"`（免封面时），将成片、目标平台封面图（如有）与可直接复制的四项文案完整交付用户手动发布。
-- **情况 B（按需可选）：仅当用户显式指令启用 CreatorHub 自动发布时**
-  - **按 [references/creatorhub-api.md](references/creatorhub-api.md) 的文档索引与调用约定做**；具体字段和各平台能力以运行中的 `http://127.0.0.1:8000/openapi.json`、`creatorhub/guide/platforms.json` 和 `creatorhub/app/api/publishing.py` 为准。
-  - **优先走本机 REST API**（`http://127.0.0.1:8000/api/...`）；API 异常或报错不明确时，可先只读调 `GET /api/diagnostics/summary` 与 `GET /api/diagnostics/logs` 排查，必要时打开 `http://127.0.0.1:8000` 前端工作台排查（严守不删账号、不改账号角色/代理/指纹/浏览器内核、不强行解除写暂停、不重试 `uncertain`、不外泄敏感信息的红线；需要扫码或人机验证时停下通知用户）。
-  - **逐平台串行（IDE 终端优先非阻塞轮询）**：成片上传一次后，对每个通过审核的平台依次走 `POST /api/publish`「建任务 → 执行并等待终态」（仅明确要求多号定时错峰群发时考虑 `POST /api/matrix/publish-batch`），一个平台结束后再建下一个平台；在易超时的终端环境里，建完任务后间隔轮询 `GET /api/publish` 的 `status` 与 `live_stage` 等待结束（拟人交互引擎单平台耗时通常 2–6 分钟）。
-  - 状态是「结果待确认（`uncertain`）」时不重试、不删除、不修改，交给用户去平台核对；若排查发现新的平台表单校验规则，须同步沉淀到 [references/publish-audit.md](references/publish-audit.md) 的「实测踩坑补充」。
+- **本地过审后交付用户手动发布（CreatorHub 自动发布暂停接入）**
+  - 用户已定：分发工具尚不稳定，自动制作流程完成后**不发布**，发布全部由用户手动完成。所有任务在通过 `6.3` 审核门禁后即停下收口：`run.json` 记 `status: "made"`，`publish/publish.json` 记 `publish_mode: "manual_with_covers"`（有定制封面时）或 `"manual_delivery"`（免封面时），将成片、目标平台封面图（如有）与可直接复制的四项文案完整交付用户手动发布。
+  - 即使 CreatorHub 服务正在运行，也**不得**调用 `POST /api/publish/upload`、`POST /api/publish`、`/api/publish/{id}/run-now`、`/api/publish/{id}/enqueue`、`POST /api/matrix/publish-batch`，也不得推送平台草稿箱（`publish_action=draft`）或建 CreatorHub 本地草稿。
+- **预留：自动发布接入（当前暂停，仅供用户日后明确恢复时使用）**
+  - 恢复条件：用户明确表示「正式恢复/开启自动发布接入」。恢复时先同步改回本文件「两类强制分流/暂停例外」第 2 条与本节，再按 [references/creatorhub-api.md](references/creatorhub-api.md) 的预留流程执行（本机 REST API 优先、逐平台串行、`uncertain` 不重试、不越过安全红线）；具体字段和各平台能力以运行中的 `http://127.0.0.1:8000/openapi.json`、`creatorhub/guide/platforms.json` 为准。
+  - 若排查发现新的平台表单校验规则，须同步沉淀到 [references/publish-audit.md](references/publish-audit.md) 的「实测踩坑补充」。
 
 ## 步骤 7：记录和汇报
 
@@ -349,7 +362,7 @@ runs/<YYYYMMDD-HHMM>-<话题短名>/
    - 做了什么题和原因、运行目录和成片路径（入口 E 给出母素材摘要、`delivery/` 总交付路径与 `delivery/INDEX.md` 索引）；
    - 目标平台定制封面路径（如有；入口 E 按目标平台列出 5 片防传混命名封面路径，默认三平台共 15 张，指定部分平台时为 `5 × M` 张；免封面时省略）；
    - 按目标平台整理好的可直接复制四项文案（封面标题、表单标题/视频号短标题、视频描述、三层标签候选与空格分隔「本条发布组合」；入口 E 同步指向各交付子目录的 `copy.md`）；
-   - 自动发布模式列出每个平台结果和链接；带封面手动发布模式明确提示「已按规范产出并过审，请连同封面在各平台后台手动发布」；以及需要用户处理的其他事项（如账号掉线需补登）。
+   - 明确提示「已按规范产出并过审，发布暂由你手动完成，请连同封面在各平台后台发布」；以及需要用户处理的其他事项。
 
 ## 子代理与多原片批量并发水位（硬规范）
 
