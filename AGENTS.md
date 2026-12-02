@@ -10,7 +10,9 @@
 
 **先读 `.agents/skills/short-video-pipeline/SKILL.md`，严格按它执行。** 不要让用户重复说明流程，也不要自己另起一套做法。
 
-它会指向各配套仓库自带的 skill，进入每一步之前先把对应的 skill 读完。
+它指向各配套仓库自带的 skill，进入每一步之前先把对应的 skill 读完。
+
+**前置独立寻源技能（找热点 / 选题 / 选素材）与后段制作流程的割裂边界**：本工作区另在 `.agents/skills/@user_2a9d366c/` 安装并通过 `.agents/skills.json` 挂载了三个三平台公开数据查询技能——`@user_2a9d366c/douyin`（`douyin-pro`）、`@user_2a9d366c/maxhub-xhs`（`xiaohongshu-pro`）、`@user_2a9d366c/wechat`（`wechat-pro`）。**这三个技能仅在前置「找热点、挖选题、选素材（含对标筛选与评论痛点挖掘）」时按需独立使用，与后续的视频分镜编排、OpenFilm 剪辑渲染、三平台封面制作、文案撰写、`qc_video.py` 质检门禁及手动交付完全割裂，不是捆绑连跑的一整套流程**（单独查热点/选题/素材时查完即交付，不自动往下触发做片；进入做片后完全按 `short-video-pipeline` 规范执行，详见 `references/sourcing.md`）。
 
 ## 一切留在本工作区内
 
@@ -40,20 +42,21 @@
 | `AGENTS.md`、`CLAUDE.md` | 是 | 入口说明 |
 | `.ignore`、`.geminiignore`、`.cursorignore`、`.cursorindexingignore`、`.claude/settings.json` | 是 | 面向各 Agent（Antigravity / Codex / Claude Code / Cursor）的工作区忽略与索引提速配置，仅作用于本工作区 |
 | `.agents/skills/short-video-pipeline/` | 是 | 流程（`SKILL.md`，含双侧等距对称安全区与零角落徽标铁律）、参考规范（`references/`）、5 套离线校准 3D 调色 LUT（`assets/luts/*.cube`）、环境/并发令牌桶/寻源/候选检视签收/Python GPU 钩子与合规声画质检脚本（`scripts/env.sh`、`scripts/svp_concurrency.py` 含 Windows 全域 Chromium/GPU 双池信号量、PID 存活自愈、可用内存熔断与 `asset-claims.json` 原子防撞账本、`scripts/py_gpu_site/`、`fetch_trends.py`、`fetch_asset.py` 含 4 线程并发下载探针、`inspect-candidates` 与 `register` 跨槽防撞签收、`qc_video.py` 含 `scan-compliance`/`prepare-voice --bleeps`/`normalize-sfx`/`build-bgm-bed`/`stabilize-broll`/`probe-speaker-focus` `≥1.5fps` 密集采样/`select-cover-frames` 离线 3D FaceMesh 正对镜头自然神态筛帧/`preflight-film` 全轨媒体框与 `#overlays`+内部 `<canvas>` `540px` 中轴预检/`audit-render` 含双侧对称准星叠图+`1fps` 横向 X 轴像素对称扫描+成片 `.mp4` 3D FaceMesh `50%` 眉心中轴门禁/`audit-matrix`） |
+| `.agents/skills.json`、`.agents/skills/@user_2a9d366c/` | 是 | 工作区技能挂载清单与 SkillHub 前置三平台寻源技能（`douyin`、`maxhub-xhs`、`wechat`；仅限前置找热点/选题/选素材独立使用，与后段做片发布硬隔离） |
 | `assets/brand/` | 是 | 品牌通用静态素材（透明底品牌 Logo `logo.png`） |
 | `package.json` | 是 | 声明 OpenFilm 依赖，版本为 `latest` |
 | `node_modules/openfilm/` | 否 | [openfilm/openfilm](https://github.com/openfilm/openfilm)：素材库、剪辑、渲染 |
 | `rea-video/` | 否 | [JuneYaooo/rea-video](https://github.com/JuneYaooo/rea-video)：拆解参考视频，用于复刻和二创 |
 | `creatorhub/` | 否 | [3441293738/creatorhub](https://github.com/3441293738/creatorhub)（已安装，服务由用户管理、可常驻；用户用桌面快捷方式「CreatorHub 启动 / 停止」（指向 `.agents/skills/short-video-pipeline/scripts/creatorhub/*.cmd`）自行启停；**自动发布暂停接入**：做片流程完成后不发布，发布全部由用户手动完成，agent 不调用任何发布类接口，也不启停服务；仅在用户显式要求时调用采集、分享下载、文案提取等非发布能力，本机接口 `http://127.0.0.1:8000`） |
 | `browsers/` | 否 | 浏览器内核：`ms-playwright/`（OpenFilm 渲染与新闻抓图/封面截图共用；CreatorHub 的 patchright 另用自己版本的内核，同放此处），以及可选的指纹浏览器 |
-| `.local/` | 否 | 配套仓库的设置、模型、缓存：`openfilm/`、`openfilm-user/`（其中 `saved/` 下按 `broll/`、`music/`、`sfx/`、`series/` 存放跨期复用的公共素材，可被 `openfilm get my-media` 检索）、`rea-video/`、`npm-cache/`、`pip-cache/` |
+| `.local/` | 否 | 配套仓库的设置、模型、缓存与局部工具：`openfilm/`、`openfilm-user/`（其中 `saved/` 下按 `broll/`、`music/`、`sfx/`、`series/` 存放跨期复用的公共素材，可被 `openfilm get my-media` 检索）、`rea-video/`、`skillhub/`（工作区隔离版 SkillHub CLI 与配置）、`maxhub/`（前置寻源三技能读取的 `api_key`）、`npm-cache/`、`pip-cache/` |
 | `素材投递区/` | 否 | 后续各期视频与配套素材投递区（不进 git，同盘零重复拷贝）：`已粗剪/`（已处理可直接当母素材）、`未处理原片/`（需先粗剪与预处理）、`参考爆款/`（入口 C 复刻参考）、`待直发成片/`（入口 D 已有成片补齐文案/封面与审核交付） |
 | `runs/` | 否 | 归档：每次运行一个目录，外加总索引 `topics-log.jsonl` |
 
 参考文件：
 
 - `references/repos.md`：配套仓库及其自带文档/Skill 的相对路径索引（不再手抄上游用法与版本号）
-- `references/sourcing.md`：国内外热点矩阵、对标爆款「找—筛—拆」4 维筛选（近 7–30 天、`≥5×` 低粉爆款比/干货赞藏比 `≥0.8`、评论区未解盲区超越）、5 类镜头素材寻源、跨平台商用曲库版权红线（禁扒站内流行歌跨发）、本地 4 线程并发拉取与 `asset-claims.json` 跨槽原子防撞、API 素材「候选暂存 → 六维制作要求核验 → 实名签收」强制门禁
+- `references/sourcing.md`：国内外热点矩阵、前置独立三平台数据技能（`douyin` / `maxhub-xhs` / `wechat`）使用与前后段割裂边界、对标爆款「找—筛—拆」4 维筛选（近 7–30 天、`≥5×` 低粉爆款比/干货赞藏比 `≥0.8`、评论区未解盲区超越）、5 类镜头素材寻源、跨平台商用曲库版权红线（禁扒站内流行歌跨发）、本地 4 线程并发拉取与 `asset-claims.json` 跨槽原子防撞、API 素材「候选暂存 → 六维制作要求核验 → 实名签收」强制门禁
 - `references/setup.md`：新环境的安装步骤、已有环境的更新步骤
 - `references/copywriting.md`：2026 三平台差异化发布文案规范（`G0–G4` 五号组人设绑定、`content_archetype` 诚实钩子契约、三平台前置黄金搜索位 `title`、抖音 `30–65` 字「2 行留白钩子法」+ `3–5` 高搜话题［沉淀 2026-12 抖音指数实测词库，不塞口号］、小红书 `400–800` 字五段式 CQS 搜索友好结构 + `3–8`［上限 `10`］话题、视频号 `6–16` 字无空格短标题 + `1–3` 精炼话题、`native_declaration` 原生自主声明勾选、`pinned_comment` 首评置顶与 `chapters` `≥60s` 章节看点）
 - `references/cover-design.md`：三平台竖版商业画报封面设计规范（统一竖版精确尺寸：抖音 `1080×1920`、小红书 `1242×1660`、视频号 `1080×1440`；封面标题组统一在全图上部「画布顶边～人物头顶/画框顶」留白区内上下垂直居中+光学水平居中［抖音全图居中优先不留 250px 顶黑边，句末禁裸标点左挤，人像眉心对齐 `50%` 中轴］；两行标题 `6–12` 字凝练上限与「封面 OCR + 标题前部 + 前 3 秒口播」全模态三同频；`qc_video.py select-cover-frames` 离线 478 点 3D FaceMesh **正对镜头 + 自然舒展五官**定量选帧与全局统筹、5 套异构杂志拓扑 `C1–C5`、精确账号 IP 名刊头防串台与巨字视觉锤）
@@ -69,11 +72,11 @@
 
 - 不要对整个工作区或 `browsers/`、`.local/`、`**/.venv/`、`creatorhub/data/`、`creatorhub/node_modules/`、`creatorhub/desktop/`、`creatorhub/frontend/`、`node_modules/openfilm/library/` 做全量递归扫描。
 - 查询任何配套工具的用法、能力或接口时，直接按 `references/repos.md` 中的相对路径读取该工具自带文档（`node_modules/openfilm/`、`rea-video/`、`creatorhub/`）或运行中的 `http://127.0.0.1:8000/openapi.json`，不要全量扫描其源码目录。
-- 仅按明确路径访问所需文件：`素材投递区/<分类>/<期次>/`、`runs/<目录>/`、`rea-video/`（`AGENTS.md`、`README.md`、`skills/`、`docs/`）、`node_modules/openfilm/`（`SYSTEM_PROMPT.md`、`README.md`、`plugins/film/SPEC.md`、`plugins/*/skills/*/SKILL.md`，即 `film` / `media` / `canvas` 三个内置 skill）、`creatorhub/`（`README.md`、`guide/`、`app/api/`、`app/transport_matrix.py`、`app/platforms/`）。
+- 仅按明确路径访问所需文件：`素材投递区/<分类>/<期次>/`、`runs/<目录>/`、`.agents/skills/@user_2a9d366c/{douyin,maxhub-xhs,wechat}/`（按各自 `SKILL.md` 决策树按需读单文件，`endpoints_whitelist.yaml` 仅按 `endpoint_id` 做 `grep` 严禁整篇通读）、`rea-video/`（`AGENTS.md`、`README.md`、`skills/`、`docs/`）、`node_modules/openfilm/`（`SYSTEM_PROMPT.md`、`README.md`、`plugins/film/SPEC.md`、`plugins/*/skills/*/SKILL.md`，即 `film` / `media` / `canvas` 三个内置 skill）、`creatorhub/`（`README.md`、`guide/`、`app/api/`、`app/transport_matrix.py`、`app/platforms/`）。
 
 ## 不要做的事
 
-- 不改 `rea-video/`、`creatorhub/`、`node_modules/` 里的源码。
-- 不外传、不打印 `creatorhub/data/`、`creatorhub/config.yaml`、`.local/openfilm/`、浏览器 Profile、Cookie 的内容。
+- 不改 `rea-video/`、`creatorhub/`、`node_modules/` 及 `.agents/skills/@user_2a9d366c/` 里的上游源码与技能包原文。
+- 不外传、不打印 `creatorhub/data/`、`creatorhub/config.yaml`、`.local/openfilm/`、`.local/maxhub/`、浏览器 Profile、Cookie、API Key 的内容。
 - 不把本仓库 `.gitignore` 白名单之外的东西加进 git。
 - 不在本工作区之外安装、生成或存放任何东西。

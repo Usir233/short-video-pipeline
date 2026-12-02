@@ -28,13 +28,15 @@
   | `OPENFILM_SAVED`、`OPENFILM_SKILLS` | `.local/openfilm-user/` | OpenFilm 公共素材区（`saved/`，可跨视频通过 `openfilm get my-media` 复用）、用户自己的 skill | 项目目录同级的 `Saved/`、`Skills/` |
   | `REA_VIDEO_MODELS` | `.local/rea-video/models/` | rea-video 的模型 | `~/.cache/rea-video/models` |
   | `REA_VIDEO_HOME` | `.local/rea-video/home/` | rea-video 的记忆文件 | `~/.rea-video` |
+  | `SVP_SKILLHUB_HOME`、`SKILLHUB_CONFIG_PATH`、`SVP_SKILLHUB` | `.local/skillhub/` | 工作区隔离版 SkillHub CLI 的配置、缓存与启动包装脚本（`bin/skillhub`、`bin/skillhub.cmd` 内部同步隔离 `HOME`/`USERPROFILE`） | `~/.skillhub`、`~/.local/bin/skillhub` |
+  | `SVP_MAXHUB_HOME`、`MAXHUB_API_KEY`、`maxhub_auth_header` | `.local/maxhub/api_key` | 前置寻源三技能（`douyin` / `maxhub-xhs` / `wechat`）按需读取的 MaxHub API Key（不进 git、不写 `~/.openclaw/openclaw.json`） | `~/.openclaw/openclaw.json` 或全局环境变量 |
   | `PLAYWRIGHT_BROWSERS_PATH` | `browsers/ms-playwright/` | OpenFilm 渲染与新闻页抓图/封面截图共用的浏览器内核（CreatorHub 的 patchright 另用自己版本的内核，同放此处） | 用户缓存目录下的 `ms-playwright` |
   | `npm_config_cache`、`PIP_CACHE_DIR` | `.local/npm-cache/`、`.local/pip-cache/` | 包管理器的下载缓存 | `~/.npm`、用户缓存目录 |
   | `PYTHONUTF8`、`PYTHONIOENCODING` | `1`、`utf-8` | 统一 Python 标准流与文件 UTF-8 编码，防止 Windows GBK 控制台报编码错误 | Windows 默认走系统代码页 |
   | `SVP_PYTHON`、`SVP_REA_VIDEO` | `rea-video/.venv` 对应可执行文件 | 自动适配 Windows（`.venv/Scripts/*.exe`）与 macOS/Linux（`.venv/bin/*`），避免误调系统 Python | — |
   | `PYTHONPATH`（前置钩子） | `.agents/skills/short-video-pipeline/scripts/py_gpu_site` | 自动适配 Windows `;` / Unix `:` 分隔符，预加载工作区虚拟环境内的 CUDA/cuDNN 并把 Python `onnxruntime`（`rea-video` 分轨/OCR、封面抠像等）优先提升至 `CUDAExecutionProvider`（不改上游源码，无独显自动回退 CPU） | 仅走 `CPUExecutionProvider` |
   | `SVP_ROOT` | 工作区根目录的绝对路径 | 给需要绝对路径的接口用 | — |
-  | `PATH`（仅当前 shell） | 前置 `$SVP_ROOT/node_modules/.bin` | 确保当前 shell 中直接运行 `openfilm` 也命中工作区局部版 | 命中工作区外全局 `openfilm` |
+  | `PATH`（仅当前 shell） | 前置 `$SVP_ROOT/.local/skillhub/bin`、`$SVP_ROOT/node_modules/.bin` | 确保当前 shell 中直接运行 `skillhub`、`openfilm` 也命中工作区局部版 | 命中工作区外全局版本 |
 
   启动 CreatorHub 服务的那个 shell 也必须先执行 `env.sh`，否则它会到用户缓存目录里找浏览器内核。
 
@@ -112,6 +114,33 @@ curl -fsS http://127.0.0.1:8000/health                               # 返回 {"
 - 停止脚本：先查 `/api/task-queue/summary`，有执行中的任务时要求输入 `Y` 确认；只结束工作区内 Python 启动的 CreatorHub 进程树（含它打开的账号浏览器窗口），不碰 rea-video 等其它 Python 进程。自动化测试可加 `-NoPause`（启动）/ `-Force`（停止）跳过交互。
 - 不用 CreatorHub 官方 Windows 安装版客户端：它装在工作区外、数据在 `%LOCALAPPDATA%\CreatorHub\user-data`，与源码版账号数据库互不相通，且官方明确不可让两版同时操作同一数据。
 
+### 4. SkillHub 局部 CLI 与前置三平台寻源技能（`douyin` / `maxhub-xhs` / `wechat`）
+
+这三个平台数据技能（`@user_2a9d366c/douyin`、`@user_2a9d366c/maxhub-xhs`、`@user_2a9d366c/wechat`）已随仓库保存在 `.agents/skills/@user_2a9d366c/` 并由 `.agents/skills.json` 注册给工作区发现，无需额外第三方脚本依赖（运行时仅用 `curl` + `MAXHUB_API_KEY`）；**仅在前置「找热点、选题、选素材」独立调研阶段使用，与后续分镜制作、OpenFilm 剪辑渲染、封面、文案及手动发布完全割裂**。
+
+新环境若需在工作区内补装局部 `skillhub` CLI（严禁直接裸跑官方 `install.sh` 写入 `~/.skillhub` 与 `~/.local/bin`），在工作区根目录执行：
+
+```bash
+. .agents/skills/short-video-pipeline/scripts/env.sh
+mkdir -p .local/skillhub/kit .local/skillhub/home/.skillhub .local/skillhub/bin
+curl -fsSL https://skillhub-1388575217.cos.ap-guangzhou.myqcloud.com/install/latest.tar.gz \
+  | tar -xzf - --strip-components=1 -C .local/skillhub/kit
+printf '{\n  "self_update_manifest_url": "https://skillhub-1388575217.cos.ap-guangzhou.myqcloud.com/version.json",\n  "auto_self_upgrade": false\n}\n' > .local/skillhub/home/.skillhub/config.json
+# 按需重装或校验三个前置寻源技能到工作区 .agents/skills/：
+HOME="$SVP_ROOT/.local/skillhub/home" USERPROFILE="$SVP_ROOT/.local/skillhub/home" \
+  SKILLHUB_CONFIG_PATH="$SVP_ROOT/.local/skillhub/home/.skillhub/config.json" \
+  SKILLHUB_SKIP_SELF_UPGRADE=1 SKILLHUB_SKIP_WORKSPACE_SKILLS=1 \
+  "$SVP_PYTHON" .local/skillhub/kit/skills_store_cli.py list --dir .agents/skills
+```
+
+若需安装或覆盖更新这三个技能（始终显式传 `--dir .agents/skills`）：
+
+```bash
+skillhub install douyin --namespace user_2a9d366c --dir .agents/skills --force
+skillhub install maxhub-xhs --namespace user_2a9d366c --dir .agents/skills --force
+skillhub install wechat --namespace user_2a9d366c --dir .agents/skills --force
+```
+
 ## 更新已有环境
 
 用户说「更新配套仓库」时做。不要在一次做视频的流程中途自动更新。
@@ -140,6 +169,11 @@ git -C creatorhub fetch && git -C creatorhub log --oneline HEAD..@{u}
 git -C creatorhub pull --ff-only
 (cd creatorhub && .venv/Scripts/python.exe creatorhub.py install)   # Unix 用 .venv/bin/python；会补装 patchright 需要的 Chromium
 # 更新完成后按用户意愿重新后台启动：.venv/Scripts/python.exe creatorhub.py start --no-open --skip-install
+
+# SkillHub 前置寻源三技能（按需升级工作区 .agents/skills/@user_2a9d366c/ 下的 douyin / maxhub-xhs / wechat）
+skillhub install douyin --namespace user_2a9d366c --dir .agents/skills --force
+skillhub install maxhub-xhs --namespace user_2a9d366c --dir .agents/skills --force
+skillhub install wechat --namespace user_2a9d366c --dir .agents/skills --force
 ```
 
 更新 CreatorHub 时的注意事项：
@@ -163,6 +197,7 @@ git -C creatorhub pull --ff-only
 2. 小红书的号再做一次「创作者登录」，否则不能发布。
 3. **强烈推荐（免费）**：到 Pexels（https://www.pexels.com/api/）和 Pixabay（https://pixabay.com/api/docs/）申请免费 API Key，在 `env.sh` 环境下打开局部 OpenFilm Studio 的 Settings → Services 填入，即可直接用 `openfilm get image-search` / `video-search --orientation portrait` 搜高清竖屏无版权 B-roll。不填也能跑（内置脚本 `scripts/fetch_asset.py` 会用免 Key 的官方新闻抓图/截图、Wikimedia/NASA/Archive 与代码画面兜底）。
 4. 想用配音、AI 出图、AI 出视频：同样在 OpenFilm 的设置里接对应服务；不接也能跑。
+5. **可选（前置三平台深度寻源技能专用）**：若要使用 `.agents/skills/@user_2a9d366c/` 下的 `douyin` / `maxhub-xhs` / `wechat` 查三平台热榜、笔记/文章详情或评论痛点，请到 [MaxHub 控制台](https://www.aconfig.cn) 获取 API Key，单行写入工作区 `.local/maxhub/api_key`（执行 `env.sh` 时会自动导出 `MAXHUB_API_KEY` 与 `maxhub_auth_header`，不要写进 `~/.openclaw/openclaw.json`）。不填也不影响日常做片主流程（`fetch_trends.py`、`fetch_asset.py` 与 `openfilm get` 照常独立工作）。
 
 ## 可选：指纹浏览器内核
 
@@ -201,6 +236,7 @@ rm -rf runs/_check
 |---|---|---|
 | 账号登录态、数据库、浏览器 Profile | `creatorhub/data/`、`creatorhub/config.yaml` | 重新登录。若要整体搬迁，由用户自己拷贝 `creatorhub/data/`；里面有明文登录态，不要经过网盘、聊天工具或代码仓库 |
 | OpenFilm 的设置和服务连接 | `.local/openfilm/` | 重新连接。里面有密钥，同样不要外传 |
+| SkillHub 局部 CLI 与 MaxHub 密钥 | `.local/skillhub/`、`.local/maxhub/api_key` | 按上方第 4 节重装局部 CLI 并重新写入 `api_key`，密钥严禁外传或入库 |
 | rea-video 的模型 | `.local/rea-video/models/` | 首次运行自动重新下载 |
 | 浏览器内核 | `browsers/` | 安装时重新下载；指纹浏览器按上面「可选」一节重装 |
 | 归档的运行产物和总索引 | `runs/` | 需要去重历史时，由用户拷贝 `runs/topics-log.jsonl` |

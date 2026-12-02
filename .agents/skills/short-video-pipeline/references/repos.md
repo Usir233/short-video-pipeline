@@ -63,6 +63,26 @@
 
 不额外安装第三方仓库，统一封装在 `.agents/skills/short-video-pipeline/scripts/`（`fetch_trends.py`、`fetch_asset.py`），源矩阵、降级链路与用法见 [sourcing.md](sourcing.md)。
 
+## 前置三平台独立数据寻源技能（SkillHub 工作区安装 · 与后段制作发布硬隔离）
+
+仅用于前置**找热点、选题调研、选素材**阶段，**与后续分镜脚本、OpenFilm 剪辑渲染、封面、文案、质检及手动发布完全割裂（非捆绑连跑流程）**；由工作区 `.agents/skills.json` 自动挂载发现，技能升级管理通过工作区局部 `.local/skillhub/bin/skillhub` 执行：
+
+1. **抖音数据助手（`@user_2a9d366c/douyin`，技能名 `douyin-pro`）**
+   - 安装位置：`.agents/skills/@user_2a9d366c/douyin/`
+   - 直接读取路径：`.agents/skills/@user_2a9d366c/douyin/SKILL.md`（按其 `§4 Agent Decision Tree` 按需加载 `references/recipes/_index.md` 与单域 `references/*.md`，严禁全文通读 `endpoints_whitelist.yaml`）
+   - 适用阶段：抖音热搜/分类上升榜/低粉爆款榜、抖音指数关键词趋势与创作灵感、对标视频详情与无水印研究源、评论区痛点盲区挖掘。
+2. **小红书数据助手（`@user_2a9d366c/maxhub-xhs`，技能名 `xiaohongshu-pro`）**
+   - 安装位置：`.agents/skills/@user_2a9d366c/maxhub-xhs/`
+   - 直接读取路径：`.agents/skills/@user_2a9d366c/maxhub-xhs/SKILL.md`（按需加载 `references/recipes/_index.md`、`note.md`、`search.md`；`pgy` 蒲公英 POST 高风险端点默认不用，确需时须用户显式确认）
+   - 适用阶段：小红书实时热榜/趋势词/创作者灵感选题 Feed、种草与干货爆款笔记拆解、笔记公开图文/视频媒体素材核查、评论区楼中楼高频追问提取。
+3. **微信数据助手（`@user_2a9d366c/wechat`，技能名 `wechat-pro`）**
+   - 安装位置：`.agents/skills/@user_2a9d366c/wechat/`
+   - 直接读取路径：`.agents/skills/@user_2a9d366c/wechat/SKILL.md`（按需加载 `references/recipes/_index.md`、`mp.md`、`channels.md`、`search.md`）
+   - 适用阶段：微信搜一搜（公众号文章 + 视频号视频）检索、公众号深度文章正文/配图与精选留言核查、视频号对标视频与评论调研。
+- **本工作区补充约束**：
+  - 鉴权环境变量 `MAXHUB_API_KEY` 统一存放在工作区内 `.local/maxhub/api_key`（由 `env.sh` 自动注入 `MAXHUB_API_KEY` 与 `maxhub_auth_header`），**不写 `~/.openclaw/openclaw.json`**，严禁打印或外传密钥。
+  - 这三个技能均为纯只读公开数据查询接口（请求发往 `https://www.aconfig.cn`），无登录/发布能力；前置调研产出的选题事实或候选原件一旦交接进入后段做片，100% 服从 `short-video-pipeline` 既有规范与 `qc_video.py` 门禁。
+
 ## 可选：指纹浏览器内核
 
 - 仓库：https://github.com/adryfish/fingerprint-chromium/releases

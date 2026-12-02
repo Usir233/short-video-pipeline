@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "skills": {
+    "@user_2a9d366c/douyin": {
+      "name": "抖音数据助手 视频 / 直播 / 评论 / 粉丝 / 星图达人 / 热榜 / 创作者全量采集、竞品账号批量爬取、评论关键词筛客、同城意向客户提取、24 小时自动采集、线索去重、多账号同步监控、Excel 批量导出、粉丝画像分析、爆款选题挖掘、直播间弹幕留资抓取、创作者数据复盘",
+      "zip_url": "https://api.skillhub.cn/api/v1/download?slug=douyin&namespace=user_2a9d366c",
+      "source": "community",
+      "version": "2.0.0",
+      "namespace": {
+        "canonicalName": "@user_2a9d366c/douyin",
+        "displayName": "user_2a9d366c",
+        "handle": "user_2a9d366c",
+        "publicSlug": "douyin"
+      },
+      "internalSlug": "douyin",
+      "publicSlug": "douyin",
+      "installDir": "D:\\AGY\\short-video-pipeline\\.agents\\skills\\@user_2a9d366c\\douyin"
+    },
+    "@user_2a9d366c/maxhub-xhs": {
+      "name": "小红书数据助手 笔记 / 博主 / 商品 / 搜索全量采集、笔记评论线索抓取、同城种草客户提取、爆款笔记拆解、达人粉丝批量收录、多账号监控、线索分层导出、竞品种草店铺监测",
+      "zip_url": "https://api.skillhub.cn/api/v1/download?slug=maxhub-xhs&namespace=user_2a9d366c",
+      "source": "community",
+      "version": "2.0.0",
+      "namespace": {
+        "canonicalName": "@user_2a9d366c/maxhub-xhs",
+        "displayName": "user_2a9d366c",
+        "handle": "user_2a9d366c",
+        "publicSlug": "maxhub-xhs"
+      },
+      "internalSlug": "maxhub-xhs",
+      "publicSlug": "maxhub-xhs",
+      "installDir": "D:\\AGY\\short-video-pipeline\\.agents\\skills\\@user_2a9d366c\\maxhub-xhs"
+    },
+    "@user_2a9d366c/wechat": {
+      "name": "微信数据助手 公众号 / 视频号 / 搜一搜内容采集、公众号粉丝收录、热门文章抓取、行业关键词筛选、多公众号同步监控、内容数据批量导出、私域意向用户标记",
+      "zip_url": "https://api.skillhub.cn/api/v1/download?slug=wechat&namespace=user_2a9d366c",
+      "source": "community",
+      "version": "2.0.0",
+      "namespace": {
+        "canonicalName": "@user_2a9d366c/wechat",
+        "displayName": "user_2a9d366c",
+        "handle": "user_2a9d366c",
+        "publicSlug": "wechat"
+      },
+      "internalSlug": "wechat",
+      "publicSlug": "wechat",
+      "installDir": "D:\\AGY\\short-video-pipeline\\.agents\\skills\\@user_2a9d366c\\wechat"
+    }
+  }
+}

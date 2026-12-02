@@ -42,6 +42,7 @@ description: 在本工作区按固定流程做竖屏短视频（统一只制作 
 | 步骤 | 仓库 | 本机位置 | 直接读取的相对文档 / Skill 路径 |
 |---|---|---|---|
 | 选题（国内外热榜、科技大厂 RSS） | 本工作区脚本 `scripts/fetch_trends.py` | `.agents/skills/short-video-pipeline/scripts/` | [references/sourcing.md](references/sourcing.md) |
+| **前置独立找热点 / 选题 / 选素材（抖音、小红书、微信生态 · 与后段制作发布硬隔离）** | SkillHub 工作区三技能：`@user_2a9d366c/douyin`（`douyin-pro`）、`@user_2a9d366c/maxhub-xhs`（`xiaohongshu-pro`）、`@user_2a9d366c/wechat`（`wechat-pro`） | `.agents/skills/@user_2a9d366c/`（由 `.agents/skills.json` 注册；密钥读 `.local/maxhub/api_key`） | `.agents/skills/@user_2a9d366c/{douyin,maxhub-xhs,wechat}/SKILL.md` + [references/sourcing.md](references/sourcing.md) |
 | 选题（小红书/抖音热度）、取分享链（**可选，仅用户显式要求时调用**） | [3441293738/creatorhub](https://github.com/3441293738/creatorhub) | `creatorhub/` | `creatorhub/README.md`、`creatorhub/guide/platforms.json`、`/openapi.json` + [references/creatorhub-api.md](references/creatorhub-api.md) |
 | 复刻：拆解参考视频 | [JuneYaooo/rea-video](https://github.com/JuneYaooo/rea-video) | `rea-video/` | `rea-video/skills/rea-video/SKILL.md`、`rea-video/skills/rea-video/references/`、`rea-video/docs/` |
 | 素材（自带库 + 网络新闻/官图/视频切片 + 免版权图库） | [openfilm/openfilm](https://github.com/openfilm/openfilm) + `scripts/fetch_asset.py` | `node_modules/openfilm/`、`.agents/.../scripts/` | `node_modules/openfilm/SYSTEM_PROMPT.md`、`node_modules/openfilm/plugins/media/skills/media/SKILL.md`（`openfilm skill media`）+ [references/sourcing.md](references/sourcing.md) |
@@ -52,6 +53,10 @@ description: 在本工作区按固定流程做竖屏短视频（统一只制作 
 | 发布前审核与手动交付（发布由用户手动完成） | 本工作区规范 | `.agents/.../references/` | [references/publish-audit.md](references/publish-audit.md)（强制审核门禁）；CreatorHub 自动发布暂停接入，[references/creatorhub-api.md](references/creatorhub-api.md) 仅作日后恢复时参考 |
 
 各配套仓库的具体命令、参数和能力边界一律以上述相对路径里的项目自身文档为准；本文件及 `references/` 只保留本工作区的目录规范、串联顺序、文案/封面/矩阵裂变规范与安全红线，不再单独手抄维护上游工具明细。
+
+> **【前后段硬隔离约定】三平台数据技能（`douyin` / `maxhub-xhs` / `wechat`）的使用边界**：
+> - 这三个技能**仅在「找热点、选题调研、选素材（含对标爆款筛选与评论区盲区提取）」前置阶段独立使用**，与本流水线后段的分镜脚本（步骤 3）、OpenFilm `1080×1920` 双侧对称剪辑渲染（步骤 5）、`C1–C5` 三平台竖版封面（步骤 6.2）、2026 三平台差异化文案（步骤 6.1）、`qc_video.py` 全模态质检门禁（步骤 6.3）及手动交付（步骤 6.4 / 步骤 7）**完全割裂，不是捆绑连跑的一整套流程**。
+> - 用户仅要求找热点、挖选题或抓公开素材时，单独跑完这三个技能即收口交付，**不要自动往下启动做片流程**；做片流程在未配置 `.local/maxhub/api_key`（`MAXHUB_API_KEY`）或无需站内深挖时直接走 `fetch_trends.py` + `fetch_asset.py` + `openfilm get`，互不阻塞；凡从前置阶段移交进入做片的选题数据与候选原件，只单向落入 `topic/`、`ref/`、`materials/`，后段入片仍 100% 受本工作区「六维制作要求核验 + `register` 实名签收」及 `qc_video.py` 硬门禁管辖。
 
 ## 五种入口
 
@@ -168,8 +173,8 @@ runs/<YYYYMMDD-HHMM>-<话题短名>/
      - **L1 国内大众热榜**：60s 前三可用实例依次降级（`https://api.cczo.cc/60s` 首选 → `https://60s.mizhoubaobei.top` → `https://60s.okbaike.com`），取抖音 `/v2/douyin`、微博 `/v2/weibo`、B站 `/v2/bili`、知乎 `/v2/zhihu`、头条 `/v2/toutiao`、百度 `/v2/baidu/realtime`；全不通时自动降级到 NewsNow 国内源和 `https://solarhell.github.io/hot-search-crawler/latest.json`。
      - **L2 国内外科技 / 开发者 / 财经**：NewsNow（GitHub Trending、Product Hunt、Hacker News、华尔街见闻、财联社、IT之家、少数派、Solidot、联合早报）+ 60s（`/v2/it-news`、`/v2/it-news/rank`、`/v2/ai-news` 超时 ≥15s）+ HN Algolia 官方 API。
      - **L3 科技巨头一手官方发布 & 权威外媒**：OpenAI、Google、DeepMind、Apple Newsroom、NVIDIA、GitHub、Hugging Face、TechCrunch、The Verge、Ars Technica 官方直连 RSS，以及 Google News / Bing News RSS。
-   - **L4 平台内爆款交叉验证（默认跳过）**：默认直接跳过 L4，基于 L1–L3 跨平台重合度选题即可；仅当用户显式要求时，可调用 CreatorHub 关键词采集（`search_sort: most_liked`, `publish_time: week`）辅助查小红书/抖音互动热度（见 `references/creatorhub-api.md`，只读采集，不涉及发布）。
-   - 视频号没有热榜来源，沿用选出的题。
+   - **L4 三平台站内深度热榜、选题与评论盲区检索（前置独立按需，与后段割裂）**：默认基于 L1–L3 跨平台重合度即可直接定题；当需要深挖抖音热搜/低粉爆款榜/抖音指数、小红书实时热榜/趋势词/灵感选题、或微信公众号热文与视频号搜一搜且 `.local/maxhub/api_key`（`MAXHUB_API_KEY`）已配置时，按需调用 `.agents/skills/@user_2a9d366c/` 下的 `douyin`、`maxhub-xhs`、`wechat` 只读查询（原样存 `topic/hotlist-maxhub-<platform>.json`；未配密钥时直接跳过，不阻塞做片；仅当用户显式指定时才调用 CreatorHub 关键词采集查互动热度，见 `references/creatorhub-api.md`）。
+   - 视频号没有公开免鉴权热榜时，未启用 `wechat` 技能则沿用选出的题。
 2. 筛选：
    - 跳过时政、领导人、外交、军事；灾难伤亡；未证实的传闻；针对具体个人的负面事件；医疗和投资建议。
    - 跳过 `runs/topics-log.jsonl` 里近 14 天做过的题。
@@ -189,6 +194,7 @@ runs/<YYYYMMDD-HHMM>-<话题短名>/
 
 1. 拿到参考视频，放进 `ref/`：
    - 用户给了本地文件（或已投递在 `素材投递区/参考爆款/`）：只读复制进来。
+   - 若用户先需要在抖音/小红书/视频号按关键词筛对标爆款、核验低粉爆款比/赞藏比或抓取评论区未解盲区且已配 `MAXHUB_API_KEY`，可在前置阶段先用 `.agents/skills/@user_2a9d366c/{douyin,maxhub-xhs,wechat}` 完成只读筛选并将选定参考片放进 `ref/`（严禁剪入成片；后续拆片与制作与该查询技能完全割裂）。
    - 用户给了公开直连视频链接（如 YouTube / 公开网页视频）：用工作区 `rea-video/.venv` 内的 `yt-dlp` 下载进 `ref/`；若为需要平台登录态的私密社媒分享口令，默认请用户将下载好的视频放入 `素材投递区/参考爆款/` 后继续（仅用户显式要求时才调用 CreatorHub 的「下载分享链接」与「关键词采集」，`output_dir` 填 `$SVP_ROOT/runs/<目录>/ref`）。
 2. 在运行目录里（或先在根目录 source `env.sh` 再 `cd` 进运行目录），执行环境脚本后，按 `rea-video` skill 执行 `survey`（能看图且未开 VLM 时先看后拆）和 `"$SVP_REA_VIDEO" decompose ref/<文件> -o ref/out --lang zh`，然后 `summary`、`review`、`apply-review`。所有输出都指到 `ref/out`。
 3. 按 rea-video skill 说的顺序读拆片包：`ref/out/VIDEO.md` → `video/content.md`（叙事线）→ `video/timeline.md` / `video/rhythm.md` → `video/packaging.md` → `video/sound.md` → `video/remake.md`。不要读 `breakdown.json`。
@@ -238,7 +244,7 @@ runs/<YYYYMMDD-HHMM>-<话题短名>/
   - **口播合规敏感词扫描与「1000Hz 哔声 + 某X 字幕」前置母带（有人声必做）**：凡包含真人原片口播或分离干声，先运行 `"$SVP_PYTHON" "$SVP_ROOT/.agents/skills/short-video-pipeline/scripts/qc_video.py" scan-compliance --transcript <ASR.json或.srt> --out <materials/compliance-bleeps.json>` 自动检测国内短视频平台敏感词（跨平台词如 `抖音→某音`、`小红书→某红书`、`视频号→某频号`、`微信→某信`、`快手→某手`、`淘宝/拼多多→某宝/某多多`，广告法极限/暴利承诺词、私域导流词、财税电商灰产词及 `死/杀/破产/诈骗` 等高危风控词；正常保留亚马逊/独立站/领星/AI 等业务词）；再运行 `"$SVP_PYTHON" "$SVP_ROOT/.agents/skills/short-video-pipeline/scripts/qc_video.py" prepare-voice --in <源视频或vocals.wav> --out <film/assets/voice-treated.m4a> --bleeps <materials/compliance-bleeps.json>` 生成**等长零偏移**广播级压缩润色人声母带（对命中的敏感词精准静音并混入 `-18 dBFS` 标准 `1000Hz`「哔」声，同时下游全部字幕、花字、封面、文案同步替换为 `masked_text` 如 `某音`！若画面含违规平台 Logo/二维码同步打码或裁除）；
   - **配乐与短音效归一化（严守跨平台商用音乐版权铁律）**：各平台 App 内置热门流行曲库仅限各自站内个人非商用，**商业/企业经营内容严禁扒取任一平台站内流行音乐跨平台混发**（变速/变调无法规避检测），全程先查 OpenFilm 本地复用库（`openfilm get my-media`），再查自带免费 CC0 库（`music-search`、`sfx-search`；离线动态贴纸 `sticker` 仅限高冲网感/轻量科普风点缀，商业纪实/电影风禁用）或 `fetch_asset.py stock --kind audio --source openverse`；全部 `<10s` 短音效入 `film/assets/` 后必须运行 `"$SVP_PYTHON" "$SVP_ROOT/.agents/skills/short-video-pipeline/scripts/qc_video.py" normalize-sfx film/assets` 统一峰值归一化至 `-3.0 dBTP`（自动硬拒真峰值 `< -30 dBTP` 的损坏静音废件）。
 - **B. 具象业务叙事动效、真实数据图解与动态排印**：写成 **OpenFilm `1080×1920` 确定性叙事动效页面**（结合 [references/editing-vfx.md](references/editing-vfx.md) `KT1–KT8`、`DV1–DV8` 与当句真实业务载体——如 AI 对话气泡流、商品/Listing 批注卡、白板因果拆解树、双域对照表；**严禁脱离口播案例手搓“一根弯线+空转正方体”抽象废线，无真实数值严禁画伪进度条，严禁使用 CSS `transition` 或 `setTimeout/setInterval` 非确定性定时器**）。若投递区自带交互 `.html`，必须先剥离闭包/`transition`/`setTimeout` 重构为纯 `window.film.frame(t)` 竖屏安全区页面；若投递区自带时间戳 `.png` 组图，母片按秒数挂 `PF6` 聚光原图，子片 `v1–v3` 读图提取数据重绘为异构原生 HTML 动效。
-- **C. 科技巨头发布新闻 / 产品报道 / 真实产品界面画面**：先用 `fetch_trends.py --mode search` 或官方 RSS 定位一手官方新闻稿/博客链接，再调用 `scripts/fetch_asset.py` 抓取落盘：
+- **C. 科技巨头发布新闻 / 产品报道 / 真实产品界面画面 / 官方公众号与笔记一手事实**：先用 `fetch_trends.py --mode search` 或官方 RSS 定位一手官方新闻稿/博客链接（若事实线索来自微信公众号官方长文、小红书品牌官号笔记或抖音/视频号官方发布且已配 `MAXHUB_API_KEY`，可在前置选素材阶段用 `.agents/skills/@user_2a9d366c/{wechat,maxhub-xhs,douyin}` 提取正文事实与公开无水印原图线索暂存 `materials/`，取完即止，严禁搬运二创图文或绕过下方六维签收门禁），再调用 `scripts/fetch_asset.py` 抓取落盘：
   - `news-page`：用工作区 Playwright 抽取正文事实、下载官方高清配图、截 1080px 干净官网/真实软件 UI 首屏（供 `PF6` 3D 透视视窗使用，严禁用纯 CSS 假画山寨 App UI）；
   - `video-search` / `video-clip`：用工作区已有 `yt-dlp` 搜官方发布会/Demo 并按起止秒精准截取 ≤6 秒短片段。
 - **D. 通用实拍动态 B-roll / 氛围空镜 / 科普插图**：先查 `openfilm get my-media` → **优先补充 2–4 段 2–5 秒三脚架/云台稳像真实运动视频（`.mp4`）**：本机已接入免费 **Pixabay**，用具象画面词先跑 `fetch_asset.py stock --kind video --download 3 --out materials`（自动排 `9:16` 竖屏优先、剔除 `timelapse/cartoon/3d render` 并输出 `candidate-sheet-*.jpg`）或 `openfilm get video-search --prompt "..." --orientation portrait`（拉取后补跑 `inspect-candidates`）。**每段候选入 `film/assets/` 前必须看图通过六维制作要求与五项技术硬检**：① 首/中/尾帧亮度 `YAVG ≥ 18`；② 无内部硬切 `scdet < 16`；③ 稳像达标（`hf_jerk ≤ 2.40px` 且往复率 `≤ 2.50/s`，轻微微晃跑 `qc_video.py stabilize-broll`，仍超标直接淘汰换片）；④ 主体动作精准印证当句台词、地域文化与全片影调一致且零内嵌硬字幕/台标；⑤ 单片内及入口 E 跨 5 片 `64-bit dHash` 唯一且静图禁 `>2.2:1` 畸变盲裁，最后经 `fetch_asset.py register --shot <镜号> --fit-reason "<具体核验说明>"` 实名签收。

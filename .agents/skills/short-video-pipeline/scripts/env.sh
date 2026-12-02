@@ -35,6 +35,24 @@ export OPENFILM_SKILLS="$SVP_ROOT/.local/openfilm-user/skills"
 export REA_VIDEO_MODELS="$SVP_ROOT/.local/rea-video/models"
 export REA_VIDEO_HOME="$SVP_ROOT/.local/rea-video/home"
 
+# SkillHub（工作区局部 CLI）与前置寻源三技能（douyin / maxhub-xhs / wechat）本地密钥隔离
+export SVP_SKILLHUB_HOME="$SVP_ROOT/.local/skillhub/home"
+export SKILLHUB_CONFIG_PATH="$SVP_SKILLHUB_HOME/.skillhub/config.json"
+export SKILLHUB_SKIP_SELF_UPGRADE=1
+export SKILLHUB_SKIP_WORKSPACE_SKILLS=1
+export SVP_SKILLHUB="$SVP_ROOT/.local/skillhub/bin/skillhub"
+export SVP_MAXHUB_HOME="$SVP_ROOT/.local/maxhub"
+if [ -z "${MAXHUB_API_KEY:-}" ] && [ -s "$SVP_MAXHUB_HOME/api_key" ]; then
+  _svp_mh_key="$(tr -d '\r\n ' < "$SVP_MAXHUB_HOME/api_key")"
+  if [ -n "$_svp_mh_key" ]; then
+    export MAXHUB_API_KEY="$_svp_mh_key"
+  fi
+  unset _svp_mh_key
+fi
+if [ -n "${MAXHUB_API_KEY:-}" ] && [ -z "${maxhub_auth_header:-}" ]; then
+  export maxhub_auth_header="Authorization: Bearer $MAXHUB_API_KEY"
+fi
+
 # 浏览器内核：OpenFilm 渲染与新闻页抓图/封面截图共用（按需启用 CreatorHub 时亦共用）
 export PLAYWRIGHT_BROWSERS_PATH="$SVP_ROOT/browsers/ms-playwright"
 
@@ -79,13 +97,17 @@ else
 fi
 unset _svp_py_gpu
 
-# 仅在当前 shell 会话中把工作区的 node_modules/.bin 放到 PATH 最前，
-# 避免直接执行 openfilm 时误命中工作区外的全局版本（不改动任何 shell 配置文件）。
-case ":$PATH:" in
-  *":$SVP_ROOT/node_modules/.bin:"*) ;;
-  *) export PATH="$SVP_ROOT/node_modules/.bin:$PATH" ;;
-esac
+# 仅在当前 shell 会话中把工作区的 node_modules/.bin 与 .local/skillhub/bin 放到 PATH 最前，
+# 避免直接执行 openfilm / skillhub 时误命中工作区外的全局版本（不改动任何 shell 配置文件）。
+for _svp_bin in "$SVP_ROOT/.local/skillhub/bin" "$SVP_ROOT/node_modules/.bin"; do
+  case ":$PATH:" in
+    *":$_svp_bin:"*) ;;
+    *) export PATH="$_svp_bin:$PATH" ;;
+  esac
+done
+unset _svp_bin
 
 mkdir -p "$OPENFILM_HOME" "$OPENFILM_SAVED" "$OPENFILM_SKILLS" \
   "$REA_VIDEO_MODELS" "$REA_VIDEO_HOME" \
+  "$SVP_SKILLHUB_HOME/.skillhub" "$SVP_MAXHUB_HOME" \
   "$PLAYWRIGHT_BROWSERS_PATH" "$npm_config_cache" "$PIP_CACHE_DIR" "$SVP_ROOT/runs"
