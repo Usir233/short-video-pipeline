@@ -685,7 +685,11 @@ def cmd_render(args: argparse.Namespace) -> int:
             str(out_abs),
         ]
         if args.extra_args:
-            render_cmd.extend(args.extra_args)
+            # argparse.REMAINDER 会保留分隔符 `--`；不剥掉的话 openfilm render 会把其后的 `--blur` 等当成位置参数（渲染目标）
+            extra = list(args.extra_args)
+            if extra and extra[0] == "--":
+                extra = extra[1:]
+            render_cmd.extend(extra)
 
         print(
             f"[svp-render] 已获取渲染槽位 #{lease['slot']} (并发它槽={lease['other_busy_slots']}, "

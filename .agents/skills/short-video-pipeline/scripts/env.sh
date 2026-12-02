@@ -25,7 +25,7 @@ unset _svp_dir
 # OpenFilm：设置、服务连接、日志、库缓存
 export OPENFILM_HOME="$SVP_ROOT/.local/openfilm"
 # OpenFilm：没指定位置时的项目目录、导出目录、「保存」的片段、用户自己的 skill
-# （不设的话会落到 ~/Movies/OpenFilm 和桌面）
+# （不设的话会落到 ~/Videos/OpenFilm（Windows/Linux）或 ~/Movies/OpenFilm（macOS）和桌面）
 export OPENFILM_LIBRARY="$SVP_ROOT/runs"
 export OPENFILM_EXPORTS="$SVP_ROOT/runs"
 export OPENFILM_SAVED="$SVP_ROOT/.local/openfilm-user/saved"

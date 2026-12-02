@@ -14,13 +14,21 @@
 - 安装位置：`node_modules/openfilm/`
 - 命令入口：`node_modules/.bin/openfilm`（执行 `env.sh` 后当前 shell 直接 `openfilm` 也优先命中它）
 - **项目自身文档与 Skill 路径（直接使用，随更新自动生效）**：
-  - `node_modules/openfilm/SYSTEM_PROMPT.md`（总入口，或无参运行 `openfilm`）
-  - `node_modules/openfilm/manual/`（各子 skill，如 `manual/film/SKILL.md`、`manual/media/SKILL.md`，或用 `openfilm skill <名称>` 查看）
-  - `node_modules/openfilm/SPEC.md`（`film.html` 规范）
+  - `node_modules/openfilm/SYSTEM_PROMPT.md`（总入口，或无参运行 `openfilm`，末尾列出内置 skill 及先后依赖）
+  - 内置 skill（用 `openfilm skill <名称>` 打印全文；0.5.0 起位于各插件目录下，旧的 `manual/` 目录已移除）：
+    - `film`：`node_modules/openfilm/plugins/film/skills/film/SKILL.md`（做片、写 `film.html` 与页面、`look` / `render`）
+    - `media`：`node_modules/openfilm/plugins/media/skills/media/SKILL.md`（`openfilm get` 取音乐/音效/贴纸/配音/图片/视频/转写/网页搜索）
+    - `canvas`（在 `media` 之后读）：`node_modules/openfilm/plugins/canvas/skills/canvas/SKILL.md`（Studio 画板：故事板、角色、镜头构思）
+    - 旧版的 `edit`、`color` skill 已移除；调色走 `film.html` 的 `--of-lut`（见下方 SPEC）。`openfilm skills` 只列用户自己装进 `.local/openfilm-user/skills` 的 skill，列不出内置的属正常。
+  - `node_modules/openfilm/plugins/film/SPEC.md`（`film.html` 与页面协议规范；0.5.0 起从根目录 `SPEC.md` 移到这里）
+  - `node_modules/openfilm/plugins/README.md`（插件与动作体系、可接的服务）、`node_modules/openfilm/openfilm.schema.json`（插件 / skill 的 `openfilm.json` 清单 schema，仅自写 OpenFilm skill 时需要）
   - `node_modules/openfilm/README.md`
+  - 命令速查：`openfilm --help`（总览）、`openfilm actions`（全部动作，如 `look`、`render`、`cut add`、`get`）、`openfilm <命令> --help`（单个命令的参数）
 - **本工作区补充约束**：
   - 设置与服务连接在 `.local/openfilm/`（`OPENFILM_HOME`），公共复用素材区在 `.local/openfilm-user/saved/`（`OPENFILM_SAVED`），项目与导出落在 `runs/`，浏览器内核在 `browsers/ms-playwright/`；均由 `env.sh` 控制，不外泄 `.local/openfilm/`。
   - 当前可用免费库与已连接服务实时运行 `openfilm get` 查看。
+  - 浏览器内核版本跟随 `node_modules/playwright-core` 走：升级 OpenFilm 后 `openfilm doctor` 若报 `Browser not downloaded yet`，按 [setup.md](setup.md)「更新已有环境」补装，不要用会拉起 Studio 的 `openfilm open` 代替。
+  - 页面渲染默认用 Playwright 的 headless shell；OpenFilm 原生的浏览器内存看门狗只在 macOS / Linux 生效，Windows 不受其保护，所以本工作区的渲染、预览和截图统一走 `scripts/svp_concurrency.py`。
 
 ### 2. JuneYaooo/rea-video（参考视频拆解与复刻分析）
 
@@ -35,11 +43,12 @@
   - 依赖与 Python 版本要求以 `rea-video/skills/rea-video/references/setup.md` 为准，必须装在 `rea-video/.venv` 中；**不运行**会往系统目录写入的 `scripts/install_skill.sh`。
   - 模型与记忆目录由 `env.sh` 重定向到 `.local/rea-video/`。
   - 文档中提到的第三方付费/外部复刻执行工具（如 capsule-cinema、ChatCut 及 `code-render` 外部渲染器）本工作区不安装、不使用，成片统一用 OpenFilm 制作。
+  - 看图复核（`review` → `apply-review`）不论是否配了 VLM 都要做；`rea-video compare` 只比较代码图形层，已无 `--breakdown` 逐镜评测，也不再产出 `remake/qa.json`。
 
-### 3. 3441293738/creatorhub（可选模块 · 当前默认停用）
+### 3. 3441293738/creatorhub（已安装 · 自动发布暂停接入）
 
 - 仓库：https://github.com/3441293738/creatorhub（默认分支最新提交）
-- 安装位置：`creatorhub/`（**当前默认停用静置，日常流程不启动 `8000` 服务，仅在用户显式要求启用时按需使用**）
+- 安装位置：`creatorhub/`（**已安装，服务由用户管理、可常驻运行；发布全部由用户手动完成，agent 不调用发布类接口、不启停服务，仅在用户显式要求时使用采集 / 分享下载 / 文案提取等非发布能力**）
 - 命令入口：在 `creatorhub/` 下执行 `python3 creatorhub.py`（`--help` 查看最新子命令）；本机服务地址 `http://127.0.0.1:8000`
 - **项目自身文档与接口路径（直接使用，随更新自动生效）**：
   - `creatorhub/README.md`（项目总览与平台能力）

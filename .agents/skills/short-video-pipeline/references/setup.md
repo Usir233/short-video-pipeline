@@ -24,11 +24,11 @@
   | 变量 | 位置 | 内容 | 不设时会落到 |
   |---|---|---|---|
   | `OPENFILM_HOME` | `.local/openfilm/` | OpenFilm 的设置、服务连接、日志、库缓存 | `~/.openfilm` |
-  | `OPENFILM_LIBRARY`、`OPENFILM_EXPORTS` | `runs/` | 没指定位置时的项目目录和导出目录 | `~/Movies/OpenFilm`、桌面 |
-  | `OPENFILM_SAVED`、`OPENFILM_SKILLS` | `.local/openfilm-user/` | OpenFilm 公共素材区（`saved/`，可跨视频通过 `openfilm get my-media` 复用）、用户自己的 skill | `~/Movies/OpenFilm` |
+  | `OPENFILM_LIBRARY`、`OPENFILM_EXPORTS` | `runs/` | 没指定位置时的项目目录和导出目录 | 项目：Windows/Linux `~/Videos/OpenFilm/Projects`、macOS `~/Movies/OpenFilm/Projects`；导出：桌面 |
+  | `OPENFILM_SAVED`、`OPENFILM_SKILLS` | `.local/openfilm-user/` | OpenFilm 公共素材区（`saved/`，可跨视频通过 `openfilm get my-media` 复用）、用户自己的 skill | 项目目录同级的 `Saved/`、`Skills/` |
   | `REA_VIDEO_MODELS` | `.local/rea-video/models/` | rea-video 的模型 | `~/.cache/rea-video/models` |
   | `REA_VIDEO_HOME` | `.local/rea-video/home/` | rea-video 的记忆文件 | `~/.rea-video` |
-  | `PLAYWRIGHT_BROWSERS_PATH` | `browsers/ms-playwright/` | OpenFilm 渲染与新闻页抓图/封面截图共用的浏览器内核（按需启用 CreatorHub 时亦共用） | 用户缓存目录下的 `ms-playwright` |
+  | `PLAYWRIGHT_BROWSERS_PATH` | `browsers/ms-playwright/` | OpenFilm 渲染与新闻页抓图/封面截图共用的浏览器内核（CreatorHub 的 patchright 另用自己版本的内核，同放此处） | 用户缓存目录下的 `ms-playwright` |
   | `npm_config_cache`、`PIP_CACHE_DIR` | `.local/npm-cache/`、`.local/pip-cache/` | 包管理器的下载缓存 | `~/.npm`、用户缓存目录 |
   | `PYTHONUTF8`、`PYTHONIOENCODING` | `1`、`utf-8` | 统一 Python 标准流与文件 UTF-8 编码，防止 Windows GBK 控制台报编码错误 | Windows 默认走系统代码页 |
   | `SVP_PYTHON`、`SVP_REA_VIDEO` | `rea-video/.venv` 对应可执行文件 | 自动适配 Windows（`.venv/Scripts/*.exe`）与 macOS/Linux（`.venv/bin/*`），避免误调系统 Python | — |
@@ -36,7 +36,7 @@
   | `SVP_ROOT` | 工作区根目录的绝对路径 | 给需要绝对路径的接口用 | — |
   | `PATH`（仅当前 shell） | 前置 `$SVP_ROOT/node_modules/.bin` | 确保当前 shell 中直接运行 `openfilm` 也命中工作区局部版 | 命中工作区外全局 `openfilm` |
 
-  若后续按需启动 CreatorHub，启动它的那个 shell 也必须先执行 `env.sh`，否则它会到用户缓存目录里找浏览器内核。
+  启动 CreatorHub 服务的那个 shell 也必须先执行 `env.sh`，否则它会到用户缓存目录里找浏览器内核。
 
 做不到放进工作区的，只有两类：
 
@@ -67,7 +67,13 @@ npm install openfilm@latest          # 不带 -g，装到 node_modules/
 node_modules/.bin/openfilm doctor
 ```
 
-`doctor` 报缺渲染用的浏览器时，按它的提示处理；执行过环境脚本后，浏览器会下载到 `browsers/ms-playwright/`。`doctor` 的 `Data` 一行应当是工作区里的 `.local/openfilm`，`Projects` 一行应当是工作区里的 `runs`；不是的话说明环境脚本没生效，先解决再继续。
+`doctor` 报缺渲染用的浏览器时，按它的提示处理；执行过环境脚本后，浏览器会下载到 `browsers/ms-playwright/`。不要用 `openfilm open` 触发下载（它会拉起 Studio），在执行过环境脚本的 shell 里直接装 OpenFilm 自带 `playwright-core` 对应版本的内核：
+
+```bash
+node node_modules/playwright-core/cli.js install chromium-headless-shell chromium   # OpenFilm 渲染默认用 headless shell；完整 Chromium 供有界面与截图场景
+```
+
+`doctor` 的 `Browser` 一行应为 ✓（显示 Chromium 版本与 WebGL 渲染器），`Data` 一行应当是工作区里的 `.local/openfilm`，`Projects` 一行应当是工作区里的 `runs`；不是的话说明环境脚本没生效，先解决再继续。
 
 ### 2. rea-video
 
@@ -86,20 +92,25 @@ rea-video/.venv/bin/rea-video --help
 
 装之前看一眼 `rea-video/skills/rea-video/references/setup.md`，新版本对 Python 或依赖的要求变了就以它为准。
 
-### 3. CreatorHub（可选，当前默认停用，日常做片无需安装或启动）
+### 3. CreatorHub（已安装，服务由用户管理；自动发布暂停接入）
 
-> **当前状态**：本工作区默认停用 CreatorHub（日常做片全部走本地审核后手动发布交付，本地已有 `creatorhub/` 目录保持静置即可，不要自动启动服务）。仅当用户后续显式要求恢复 CreatorHub 自动发布或平台内采集时，才按下方步骤安装或启动：
+> **当前状态**：CreatorHub 已安装，服务可常驻运行，供用户维护账号登录、按需采集等。**自动发布暂停接入**：做片流程完成后不发布，发布全部由用户手动完成；agent 不调用发布类接口，也不擅自停止或重启服务。新环境安装与启动：
 
 ```bash
 git clone https://github.com/3441293738/creatorhub.git
-(cd creatorhub && python3 creatorhub.py install)
-(cd creatorhub && python3 creatorhub.py start --no-open)    # 放后台运行
-curl -fsS http://127.0.0.1:8000/health
+(cd creatorhub && python3 creatorhub.py install)                     # 已有 .venv 时用 .venv/Scripts/python.exe（Windows）或 .venv/bin/python
+(cd creatorhub && .venv/Scripts/python.exe creatorhub.py start --no-open --skip-install)    # 放后台常驻；依赖已装好时加 --skip-install 省去启动时的依赖检查
+curl -fsS http://127.0.0.1:8000/health                               # 返回 {"status":"ok"}
 ```
 
-`install` 会建它自己的虚拟环境（`creatorhub/.venv`）、下载浏览器组件（执行过环境脚本后下载到 `browsers/ms-playwright/`）、生成 `config.yaml`，需要联网，耗时较长。`start` 也要在执行过环境脚本的 shell 里运行。
+`install` 会建它自己的虚拟环境（`creatorhub/.venv`）、下载浏览器组件（patchright 自带版本的 Chromium，执行过环境脚本后下载到 `browsers/ms-playwright/`，和 OpenFilm 用的版本不同，两套共存）、装小红书发布用的 Node 依赖、生成 `config.yaml`，需要联网，耗时较长。`start` 也要在执行过环境脚本的 shell 里运行。
 
-装完后确认 `http://127.0.0.1:8000/health` 与 `http://127.0.0.1:8000/openapi.json` 均可正常返回；具体平台能力与接口定义直接参考 `creatorhub/README.md`、`creatorhub/guide/platforms.json` 和实时 `/openapi.json`（见 [creatorhub-api.md](creatorhub-api.md)）。
+启动后确认 `http://127.0.0.1:8000/health` 与 `http://127.0.0.1:8000/openapi.json` 均可正常返回，并只读查一次 `GET /api/task-queue/summary`，确认没有遗留的 `pending` / `running` 发布任务会被后台引擎自动拉起（有的话停下告诉用户，由用户决定）。具体平台能力与接口定义直接参考 `creatorhub/README.md`、`creatorhub/guide/platforms.json` 和实时 `/openapi.json`（见 [creatorhub-api.md](creatorhub-api.md)）。
+
+**日常启停（用户自己操作，不依赖 agent 会话）**：`scripts/creatorhub/start-creatorhub.cmd` 与 `stop-creatorhub.cmd`（同目录 `.ps1` 为实现；`.ps1` 须保存为 UTF-8 带 BOM，否则 Windows PowerShell 5.1 会把中文读乱）。用户桌面上有指向它们的快捷方式「CreatorHub 启动」「CreatorHub 停止」（用户明确要求的例外，只放快捷方式，脚本本体留在工作区）。
+- 启动脚本：已在运行则只提示；否则设置与 `env.sh` 一致的浏览器内核/缓存变量，隐藏窗口后台启动 `creatorhub.py start --no-open --skip-install`，等 `/health` 就绪，并提示队列中是否有会被自动执行的任务。
+- 停止脚本：先查 `/api/task-queue/summary`，有执行中的任务时要求输入 `Y` 确认；只结束工作区内 Python 启动的 CreatorHub 进程树（含它打开的账号浏览器窗口），不碰 rea-video 等其它 Python 进程。自动化测试可加 `-NoPause`（启动）/ `-Force`（停止）跳过交互。
+- 不用 CreatorHub 官方 Windows 安装版客户端：它装在工作区外、数据在 `%LOCALAPPDATA%\CreatorHub\user-data`，与源码版账号数据库互不相通，且官方明确不可让两版同时操作同一数据。
 
 ## 更新已有环境
 
@@ -109,20 +120,29 @@ curl -fsS http://127.0.0.1:8000/health
 . .agents/skills/short-video-pipeline/scripts/env.sh
 
 # OpenFilm（更新后若 package.json 被 npm 改写为固定版本号，用 git checkout -- package.json 保持 "latest"）
+npm view openfilm version; node -p 'require("./node_modules/openfilm/package.json").version'   # 先比对远端与本地版本
 npm install openfilm@latest
 git checkout -- package.json
+# OpenFilm 升级常带来新的 playwright-core，旧内核不再匹配：doctor 报 Browser not downloaded yet 时补装
+OPENFILM_NO_BROWSER=1 node_modules/.bin/openfilm doctor | grep -E "OpenFilm|Browser"
+node node_modules/playwright-core/cli.js install chromium-headless-shell chromium
 
 # rea-video（含独立 yt-dlp；若本机有 NVIDIA 独显，同时卸载 onnxruntime 与 onnxruntime-gpu 再重装，防止命名空间覆盖残留空包）
+git -C rea-video fetch && git -C rea-video log --oneline HEAD..@{u}                         # 先看有哪些上游提交
 git -C rea-video pull --ff-only
 (cd rea-video && "$SVP_PYTHON" -m pip install -e ".[ocr,asr]" --upgrade yt-dlp yt-dlp-ejs)
+# 上一步会把 CPU 版 onnxruntime 重新装回来，有独显时下面这步不能省
 "$SVP_PYTHON" -m pip uninstall -y onnxruntime onnxruntime-gpu && "$SVP_PYTHON" -m pip install "onnxruntime-gpu[cuda,cudnn]"
+"$SVP_PYTHON" -c "import onnxruntime as o; print(o.get_available_providers())"            # 应含 CUDAExecutionProvider
 
-# CreatorHub（当前默认停用：默认跳过以下启动步骤；若需同步代码仅拉取与更新依赖，不后台启动服务，除非用户显式要求启用）
-# git -C creatorhub pull --ff-only
-# (cd creatorhub && .venv/bin/python creatorhub.py install)   # Windows 用 .venv/Scripts/python.exe
+# CreatorHub（服务可能正由用户常驻运行：更新前先只读查 /api/task-queue/summary，无执行中/待确认任务且征得用户同意后再停服务更新）
+git -C creatorhub fetch && git -C creatorhub log --oneline HEAD..@{u}
+git -C creatorhub pull --ff-only
+(cd creatorhub && .venv/Scripts/python.exe creatorhub.py install)   # Unix 用 .venv/bin/python；会补装 patchright 需要的 Chromium
+# 更新完成后按用户意愿重新后台启动：.venv/Scripts/python.exe creatorhub.py start --no-open --skip-install
 ```
 
-若用户显式要求启用并更新运行中的 CreatorHub 时的注意事项：
+更新 CreatorHub 时的注意事项：
 
 - 有任务在执行，或有发布任务处在 `publishing`、`uncertain` 状态时，不要更新，告诉用户原因。
 - 停服务前告诉用户一声。更新不会动 `creatorhub/data/`，但更新前仍建议用户自己备份这个目录。
@@ -131,7 +151,9 @@ git -C rea-video pull --ff-only
 更新后必须做：
 
 1. 跑一遍下面的「装完后的验证」。
-2. 确认启用的配套仓库最新文档可读（`node_modules/openfilm/SYSTEM_PROMPT.md`、`rea-video/skills/rea-video/SKILL.md`；仅在显式启用 CreatorHub 时另核验 `creatorhub/guide/platforms.json` 与 `http://127.0.0.1:8000/openapi.json`）。后续执行任务时直接以各仓库最新自带文档为准，无需手工修改本工作区的参考文档。
+2. 确认启用的配套仓库最新文档可读（`node_modules/openfilm/SYSTEM_PROMPT.md`、`openfilm skill film`、`openfilm skill media`、`node_modules/openfilm/plugins/film/SPEC.md`、`rea-video/skills/rea-video/SKILL.md`；CreatorHub 服务在运行时另核验 `creatorhub/CHANGELOG.md`、`creatorhub/guide/platforms.json` 与 `http://127.0.0.1:8000/openapi.json`）。后续执行任务时直接以各仓库最新自带文档为准。
+3. **核对本工作区对上游的引用有没有失效**：本工作区文档和脚本仍引用了上游的文档路径、命令参数、`film.html` 属性和缓存目录（例如 OpenFilm 0.5.0 把 `manual/`、根目录 `SPEC.md` 挪进 `plugins/`，`.film/` 改名 `.openfilm/`，去掉了 `edit`、`color` skill；rea-video 去掉了 `compare --breakdown` 与 `remake/qa.json`）。升级后对比上游变更（OpenFilm 可 `npm pack openfilm@<旧版本>` 到 `.local/` 下与 `node_modules/openfilm` 做 diff，rea-video 用 `git -C rea-video diff <旧提交>..HEAD -- skills docs rea_video/cli.py`），在 `AGENTS.md`、`SKILL.md`、`references/`、`scripts/` 里搜出受影响处并就地更正；diff 用的临时文件用完即删。
+4. **清理不再引用的旧浏览器内核**：`browsers/ms-playwright/.links/` 里每个文件记着一个仍在用这批内核的安装（OpenFilm 的 `playwright-core`、CreatorHub 的 `patchright`），各自的 `browsers.json` 写着需要的版本号。没有任何安装需要的旧 `chromium-<版本>`、`chromium_headless_shell-<版本>` 可以删（单个约 0.3–0.4 GB）。注意 CreatorHub 的 patchright 往往用比 OpenFilm 旧的版本，它在 `.links/` 里有登记时**不要删**；误删后执行一次 `creatorhub.py install` 补回。
 
 ## 需要用户亲自做的事
 
@@ -154,12 +176,12 @@ git -C rea-video pull --ff-only
 
 ```bash
 . .agents/skills/short-video-pipeline/scripts/env.sh
-OPENFILM_NO_BROWSER=1 node_modules/.bin/openfilm doctor         # Data、Projects 两行都在工作区里，Browser 一行正常
+OPENFILM_NO_BROWSER=1 node_modules/.bin/openfilm doctor         # Data、Projects 两行都在工作区里，Browser 一行为 ✓（不是 not downloaded yet）
 OPENFILM_NO_BROWSER=1 node_modules/.bin/openfilm get            # 列出自带库和可用服务
 "$SVP_REA_VIDEO" decompose <任意一个 mp4> -o runs/_check --lang zh
 ls runs/_check/VIDEO.md runs/_check/video                       # 两者都在才算装对，看完删掉 runs/_check
 rm -rf runs/_check
-# 仅当显式启用 CreatorHub 时额外验证：curl -fsS http://127.0.0.1:8000/api/accounts
+# CreatorHub 服务运行时额外验证（只读）：curl -fsS http://127.0.0.1:8000/health 与 curl -fsS http://127.0.0.1:8000/api/task-queue/summary
 ```
 
 ## 以前装在工作区之外的环境
