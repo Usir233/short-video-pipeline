@@ -20,7 +20,7 @@
       "name": "小红书数据助手 笔记 / 博主 / 商品 / 搜索全量采集、笔记评论线索抓取、同城种草客户提取、爆款笔记拆解、达人粉丝批量收录、多账号监控、线索分层导出、竞品种草店铺监测",
       "zip_url": "https://api.skillhub.cn/api/v1/download?slug=maxhub-xhs&namespace=user_2a9d366c",
       "source": "community",
-      "version": "2.0.0",
+      "version": "1.0.0",
       "namespace": {
         "canonicalName": "@user_2a9d366c/maxhub-xhs",
         "displayName": "user_2a9d366c",
