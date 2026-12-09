@@ -73,12 +73,13 @@ else
   export SVP_PYTHON="python"
 fi
 
-if [ -x "$SVP_ROOT/rea-video/.venv/Scripts/rea-video.exe" ]; then
-  export SVP_REA_VIDEO="$SVP_ROOT/rea-video/.venv/Scripts/rea-video.exe"
+if [ -x "$SVP_ROOT/rea-video/.venv/Scripts/python.exe" ]; then
+  # Windows 下优先通过工作区脚本包装器调用 `python.exe -m rea_video`，避开 pip 重新生成的未签名 `rea-video.exe` 被应用程序控制策略拦截
+  export SVP_REA_VIDEO="$SVP_ROOT/.agents/skills/short-video-pipeline/scripts/rea-video-cli"
 elif [ -x "$SVP_ROOT/rea-video/.venv/bin/rea-video" ]; then
   export SVP_REA_VIDEO="$SVP_ROOT/rea-video/.venv/bin/rea-video"
 else
-  export SVP_REA_VIDEO="$SVP_ROOT/rea-video/.venv/bin/rea-video"
+  export SVP_REA_VIDEO="$SVP_ROOT/.agents/skills/short-video-pipeline/scripts/rea-video-cli"
 fi
 
 # Python 自动 GPU 推理钩子（自动预加载虚拟环境内 CUDA/cuDNN 并将 ONNX Runtime 提升至 CUDA/DirectML，不改动配套仓库源码）

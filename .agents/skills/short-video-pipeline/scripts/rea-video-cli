@@ -1,0 +1,16 @@
+#!/usr/bin/env sh
+# Workspace launcher for rea-video that invokes `python -m rea_video` directly.
+# Avoids Windows Smart App Control blocks on freshly generated unsigned pip `.exe` stubs.
+set -eu
+
+_script_dir="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+_root="${SVP_ROOT:-$(CDPATH= cd -- "$_script_dir/../../../.." && pwd)}"
+
+if [ -x "$_root/rea-video/.venv/Scripts/python.exe" ]; then
+  exec "$_root/rea-video/.venv/Scripts/python.exe" -m rea_video "$@"
+elif [ -x "$_root/rea-video/.venv/bin/python" ]; then
+  exec "$_root/rea-video/.venv/bin/python" -m rea_video "$@"
+else
+  echo "rea-video-cli: workspace venv python not found under $_root/rea-video/.venv" >&2
+  exit 1
+fi

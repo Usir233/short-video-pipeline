@@ -16,17 +16,18 @@
 - **项目自身文档与 Skill 路径（直接使用，随更新自动生效）**：
   - `node_modules/openfilm/SYSTEM_PROMPT.md`（总入口，或无参运行 `openfilm`，末尾列出内置 skill 及先后依赖）
   - 内置 skill（用 `openfilm skill <名称>` 打印全文；0.5.0 起位于各插件目录下，旧的 `manual/` 目录已移除）：
-    - `film`：`node_modules/openfilm/plugins/film/skills/film/SKILL.md`（做片、写 `film.html` 与页面、`look` / `render`）
-    - `media`：`node_modules/openfilm/plugins/media/skills/media/SKILL.md`（`openfilm get` 取音乐/音效/贴纸/配音/图片/视频/转写/网页搜索）
+    - `film`：`node_modules/openfilm/plugins/film/skills/film/SKILL.md`（做片、写 `film.html` 与页面、`film look` / `film render`）
+    - `media`：`node_modules/openfilm/plugins/media/skills/media/SKILL.md`（`openfilm media get` 取音乐/音效/贴纸/配音/图片/视频/转写/网页搜索）
+    - `cut`：`node_modules/openfilm/plugins/cut/skills/cut/SKILL.md`（`openfilm cut add` 粗剪入轨）
     - `canvas`（在 `media` 之后读）：`node_modules/openfilm/plugins/canvas/skills/canvas/SKILL.md`（Studio 画板：故事板、角色、镜头构思）
     - 旧版的 `edit`、`color` skill 已移除；调色走 `film.html` 的 `--of-lut`（见下方 SPEC）。`openfilm skills` 只列用户自己装进 `.local/openfilm-user/skills` 的 skill，列不出内置的属正常。
   - `node_modules/openfilm/plugins/film/SPEC.md`（`film.html` 与页面协议规范；0.5.0 起从根目录 `SPEC.md` 移到这里）
   - `node_modules/openfilm/plugins/README.md`（插件与动作体系、可接的服务）、`node_modules/openfilm/openfilm.schema.json`（插件 / skill 的 `openfilm.json` 清单 schema，仅自写 OpenFilm skill 时需要）
   - `node_modules/openfilm/README.md`
-  - 命令速查：`openfilm --help`（总览）、`openfilm actions`（全部动作，如 `look`、`render`、`cut add`、`get`）、`openfilm <命令> --help`（单个命令的参数）
+  - 命令速查：`openfilm --help`（总览）、`openfilm actions`（全部动作，如 `openfilm film look`、`openfilm film render`、`openfilm cut add`、`openfilm media get`）、`openfilm <plugin> <action> --help`（单个动作的参数；0.5.4 起移除旧顶级简写 `look`/`render`/`get`）
 - **本工作区补充约束**：
   - 设置与服务连接在 `.local/openfilm/`（`OPENFILM_HOME`），公共复用素材区在 `.local/openfilm-user/saved/`（`OPENFILM_SAVED`），项目与导出落在 `runs/`，浏览器内核在 `browsers/ms-playwright/`；均由 `env.sh` 控制，不外泄 `.local/openfilm/`。
-  - 当前可用免费库与已连接服务实时运行 `openfilm get` 查看。
+  - 当前可用免费库与已连接服务实时运行 `openfilm media get` 查看。
   - 浏览器内核版本跟随 `node_modules/playwright-core` 走：升级 OpenFilm 后 `openfilm doctor` 若报 `Browser not downloaded yet`，按 [setup.md](setup.md)「更新已有环境」补装，不要用会拉起 Studio 的 `openfilm open` 代替。
   - 页面渲染默认用 Playwright 的 headless shell；OpenFilm 原生的浏览器内存看门狗只在 macOS / Linux 生效，Windows 不受其保护，所以本工作区的渲染、预览和截图统一走 `scripts/svp_concurrency.py`。
 
@@ -34,7 +35,7 @@
 
 - 仓库：https://github.com/JuneYaooo/rea-video（默认分支最新提交）
 - 安装位置：`rea-video/`，虚拟环境 `rea-video/.venv`（内置 `yt-dlp` 供素材脚本独立复用）
-- 命令入口：执行 `env.sh` 后用 `"$SVP_REA_VIDEO"`（Unix 为 `rea-video/.venv/bin/rea-video`，Windows 为 `rea-video/.venv/Scripts/rea-video.exe`，运行 `--help` 查看最新子命令）
+- 命令入口：执行 `env.sh` 后用 `"$SVP_REA_VIDEO"`（Unix 为 `rea-video/.venv/bin/rea-video`，Windows 为 `.agents/skills/short-video-pipeline/scripts/rea-video-cli`［PowerShell/CMD 用同目录 `rea-video-cli.cmd` 或 `rea-video/.venv/Scripts/python.exe -m rea_video`］，运行 `--help` 查看最新子命令）
 - **项目自身文档与 Skill 路径（直接使用，随更新自动生效）**：
   - `rea-video/skills/rea-video/SKILL.md`（主流程与规范）
   - `rea-video/skills/rea-video/references/`（全部细则参考，按 `SKILL.md` 指引按需读取）

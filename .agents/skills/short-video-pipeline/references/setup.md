@@ -25,7 +25,7 @@
   |---|---|---|---|
   | `OPENFILM_HOME` | `.local/openfilm/` | OpenFilm 的设置、服务连接、日志、库缓存 | `~/.openfilm` |
   | `OPENFILM_LIBRARY`、`OPENFILM_EXPORTS` | `runs/` | 没指定位置时的项目目录和导出目录 | 项目：Windows/Linux `~/Videos/OpenFilm/Projects`、macOS `~/Movies/OpenFilm/Projects`；导出：桌面 |
-  | `OPENFILM_SAVED`、`OPENFILM_SKILLS` | `.local/openfilm-user/` | OpenFilm 公共素材区（`saved/`，可跨视频通过 `openfilm get my-media` 复用）、用户自己的 skill | 项目目录同级的 `Saved/`、`Skills/` |
+  | `OPENFILM_SAVED`、`OPENFILM_SKILLS` | `.local/openfilm-user/` | OpenFilm 公共素材区（`saved/`，可跨视频通过 `openfilm media get my-media` 复用）、用户自己的 skill | 项目目录同级的 `Saved/`、`Skills/` |
   | `REA_VIDEO_MODELS` | `.local/rea-video/models/` | rea-video 的模型 | `~/.cache/rea-video/models` |
   | `REA_VIDEO_HOME` | `.local/rea-video/home/` | rea-video 的记忆文件 | `~/.rea-video` |
   | `SVP_SKILLHUB_HOME`、`SKILLHUB_CONFIG_PATH`、`SVP_SKILLHUB` | `.local/skillhub/` | 工作区隔离版 SkillHub CLI 的配置、缓存与启动包装脚本（`bin/skillhub`、`bin/skillhub.cmd` 内部同步隔离 `HOME`/`USERPROFILE`） | `~/.skillhub`、`~/.local/bin/skillhub` |
@@ -33,7 +33,7 @@
   | `PLAYWRIGHT_BROWSERS_PATH` | `browsers/ms-playwright/` | OpenFilm 渲染与新闻页抓图/封面截图共用的浏览器内核（CreatorHub 的 patchright 另用自己版本的内核，同放此处） | 用户缓存目录下的 `ms-playwright` |
   | `npm_config_cache`、`PIP_CACHE_DIR` | `.local/npm-cache/`、`.local/pip-cache/` | 包管理器的下载缓存 | `~/.npm`、用户缓存目录 |
   | `PYTHONUTF8`、`PYTHONIOENCODING` | `1`、`utf-8` | 统一 Python 标准流与文件 UTF-8 编码，防止 Windows GBK 控制台报编码错误 | Windows 默认走系统代码页 |
-  | `SVP_PYTHON`、`SVP_REA_VIDEO` | `rea-video/.venv` 对应可执行文件 | 自动适配 Windows（`.venv/Scripts/*.exe`）与 macOS/Linux（`.venv/bin/*`），避免误调系统 Python | — |
+  | `SVP_PYTHON`、`SVP_REA_VIDEO` | `rea-video/.venv` 对应解释器与跨平台 `rea-video-cli` 启动器 | 自动适配 Windows（`.venv/Scripts/python.exe` + `scripts/rea-video-cli` 模块直启，避开未签名 pip `.exe` 封装壳被 Windows 应用程序控制拦截）与 macOS/Linux（`.venv/bin/*`） | — |
   | `PYTHONPATH`（前置钩子） | `.agents/skills/short-video-pipeline/scripts/py_gpu_site` | 自动适配 Windows `;` / Unix `:` 分隔符，预加载工作区虚拟环境内的 CUDA/cuDNN 并把 Python `onnxruntime`（`rea-video` 分轨/OCR、封面抠像等）优先提升至 `CUDAExecutionProvider`（不改上游源码，无独显自动回退 CPU） | 仅走 `CPUExecutionProvider` |
   | `SVP_ROOT` | 工作区根目录的绝对路径 | 给需要绝对路径的接口用 | — |
   | `PATH`（仅当前 shell） | 前置 `$SVP_ROOT/.local/skillhub/bin`、`$SVP_ROOT/node_modules/.bin` | 确保当前 shell 中直接运行 `skillhub`、`openfilm` 也命中工作区局部版 | 命中工作区外全局版本 |
@@ -88,7 +88,7 @@ rea-video/.venv/bin/python -m pip uninstall -y onnxruntime onnxruntime-gpu && re
 rea-video/.venv/bin/python -c 'import pathlib, site; p = pathlib.Path([s for s in site.getsitepackages() if "site-packages" in s][0]) / "svp_gpu_site.pth"; p.write_text(str((pathlib.Path.cwd() / ".agents/skills/short-video-pipeline/scripts/py_gpu_site").resolve()) + "\n", encoding="utf-8")'
 rea-video/.venv/bin/rea-video --help
 ```
-*(Windows 下将 `.venv/bin/python` 与 `.venv/bin/rea-video` 对应替换为 `.venv/Scripts/python.exe` 与 `.venv/Scripts/rea-video.exe`，或在 `source env.sh` 后直接用 `"$SVP_PYTHON"` 与 `"$SVP_REA_VIDEO"`；同时一并在 `rea-video/.venv` 安装 `yt-dlp yt-dlp-ejs`，使 `scripts/fetch_asset.py` 的官方视频切片能力完全独立于 CreatorHub。无 NVIDIA 独显时跳过 `onnxruntime-gpu` 替换步骤即可。)*
+*(Windows 下优先通过 `scripts/rea-video-cli.cmd` / `rea-video/.venv/Scripts/python.exe -m rea_video` 与 `python.exe -m yt_dlp` 调用，或在 `source env.sh` 后直接用 `"$SVP_PYTHON"` 与 `"$SVP_REA_VIDEO"`，避免 `pip` 重新生成的未签名 `.exe` 封装壳触发 Windows 11 应用程序控制策略拦截；同时一并在 `rea-video/.venv` 安装 `yt-dlp yt-dlp-ejs`，使 `scripts/fetch_asset.py` 的官方视频切片能力完全独立于 CreatorHub。无 NVIDIA 独显时跳过 `onnxruntime-gpu` 替换步骤即可。)*
 
 依赖装进 `rea-video/.venv`，不进系统 Python。不要运行它的 `scripts/install_skill.sh`：那个脚本会往系统 Python 和用户主目录里装东西。
 
@@ -195,9 +195,9 @@ skillhub install wechat --namespace user_2a9d366c --dir .agents/skills --force
 
 1. 打开 `http://127.0.0.1:8000`，在账号页扫码登录抖音、小红书、视频号。
 2. 小红书的号再做一次「创作者登录」，否则不能发布。
-3. **强烈推荐（免费）**：到 Pexels（https://www.pexels.com/api/）和 Pixabay（https://pixabay.com/api/docs/）申请免费 API Key，在 `env.sh` 环境下打开局部 OpenFilm Studio 的 Settings → Services 填入，即可直接用 `openfilm get image-search` / `video-search --orientation portrait` 搜高清竖屏无版权 B-roll。不填也能跑（内置脚本 `scripts/fetch_asset.py` 会用免 Key 的官方新闻抓图/截图、Wikimedia/NASA/Archive 与代码画面兜底）。
+3. **强烈推荐（免费）**：到 Pexels（https://www.pexels.com/api/）和 Pixabay（https://pixabay.com/api/docs/）申请免费 API Key，在 `env.sh` 环境下打开局部 OpenFilm Studio 的 Settings → Services 填入，即可直接用 `openfilm media get image-search` / `video-search --orientation portrait` 搜高清竖屏无版权 B-roll。不填也能跑（内置脚本 `scripts/fetch_asset.py` 会用免 Key 的官方新闻抓图/截图、Wikimedia/NASA/Archive 与代码画面兜底）。
 4. 想用配音、AI 出图、AI 出视频：同样在 OpenFilm 的设置里接对应服务；不接也能跑。
-5. **可选（前置三平台深度寻源技能专用）**：若要使用 `.agents/skills/@user_2a9d366c/` 下的 `douyin` / `maxhub-xhs` / `wechat` 查三平台热榜、笔记/文章详情或评论痛点，请到 [MaxHub 控制台](https://www.aconfig.cn) 获取 API Key，单行写入工作区 `.local/maxhub/api_key`（执行 `env.sh` 时会自动导出 `MAXHUB_API_KEY` 与 `maxhub_auth_header`，不要写进 `~/.openclaw/openclaw.json`）。不填也不影响日常做片主流程（`fetch_trends.py`、`fetch_asset.py` 与 `openfilm get` 照常独立工作）。
+5. **可选（前置三平台深度寻源技能专用）**：若要使用 `.agents/skills/@user_2a9d366c/` 下的 `douyin` / `maxhub-xhs` / `wechat` 查三平台热榜、笔记/文章详情或评论痛点，请到 [MaxHub 控制台](https://www.aconfig.cn) 获取 API Key，单行写入工作区 `.local/maxhub/api_key`（执行 `env.sh` 时会自动导出 `MAXHUB_API_KEY` 与 `maxhub_auth_header`，不要写进 `~/.openclaw/openclaw.json`）。不填也不影响日常做片主流程（`fetch_trends.py`、`fetch_asset.py` 与 `openfilm media get` 照常独立工作）。
 
 ## 可选：指纹浏览器内核
 
@@ -212,7 +212,7 @@ skillhub install wechat --namespace user_2a9d366c --dir .agents/skills --force
 ```bash
 . .agents/skills/short-video-pipeline/scripts/env.sh
 OPENFILM_NO_BROWSER=1 node_modules/.bin/openfilm doctor         # Data、Projects 两行都在工作区里，Browser 一行为 ✓（不是 not downloaded yet）
-OPENFILM_NO_BROWSER=1 node_modules/.bin/openfilm get            # 列出自带库和可用服务
+OPENFILM_NO_BROWSER=1 node_modules/.bin/openfilm media get      # 列出自带库和可用服务
 "$SVP_REA_VIDEO" decompose <任意一个 mp4> -o runs/_check --lang zh
 ls runs/_check/VIDEO.md runs/_check/video                       # 两者都在才算装对，看完删掉 runs/_check
 rm -rf runs/_check

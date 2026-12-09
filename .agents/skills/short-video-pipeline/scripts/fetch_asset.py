@@ -7,7 +7,7 @@
   2) stock              搜索免版权素材候选落入 materials/ 并自动生成候选检视拼图（优先本地 Pixabay 竖屏无延时实拍）
   3) video-search       用工作区 yt-dlp 搜索官方发布会 / 产品 Demo（YouTube 等）
   4) video-clip         用工作区 yt-dlp + ffmpeg 按起止秒精准截取官方视频短片段至 materials/ 并生成检视帧
-  5) inspect-candidates 对候选视频/图片（含 openfilm get 下载件）生成 4 帧检视拼图 candidate-sheet.jpg 与技术规格表
+  5) inspect-candidates 对候选视频/图片（含 openfilm media get 下载件）生成 4 帧检视拼图 candidate-sheet.jpg 与技术规格表
   6) register           经人工/Agent 看图试听完成「六维制作要求核验」后，签收进 film/assets/ 并写入 credits.json（必带 --shot 与 --fit-reason，支持 Flow 工作空间与 AI 标记）
   7) flow-init          初始化单支视频/槽位专属的 Google Flow / Flow Music 独立工作空间账本（1 视频 = 1 独立平台项目，原子防撞）
   8) flow-ingest        将侧边栏浏览器从 Flow / Flow Music 下载的文件立即迁入对应视频 materials/flow/ 或 flow-music/ 并生成检视拼图（外部零残留）
@@ -942,8 +942,24 @@ def cmd_stock(args: argparse.Namespace) -> int:
 
 # -------------------- 3 & 4. video-search / video-clip (reuse workspace yt-dlp) --------------------
 
-def ytdlp_bin() -> Path:
+def ytdlp_cmd() -> list[str]:
+    """Return command prefix to invoke workspace yt-dlp.
+
+    On Windows 11 with Smart App Control / Application Control, freshly generated
+    unsigned pip `.exe` launcher stubs (`Scripts/yt-dlp.exe`) can be blocked even
+    though `python.exe -m yt_dlp` runs cleanly. Prefer module invocation via the
+    workspace venv interpreter whenever the `yt_dlp` package is installed there.
+    """
     root = svp_root()
+    for venv_name in ("rea-video", "creatorhub"):
+        venv = root / venv_name / ".venv"
+        py_win = venv / "Scripts" / "python.exe"
+        if py_win.is_file() and (venv / "Lib" / "site-packages" / "yt_dlp").is_dir():
+            return [str(py_win), "-m", "yt_dlp"]
+        py_posix = venv / "bin" / "python"
+        if py_posix.is_file() and any((venv / "lib").glob("python*/site-packages/yt_dlp")):
+            return [str(py_posix), "-m", "yt_dlp"]
+
     candidates = [
         root / "rea-video" / ".venv" / "Scripts" / "yt-dlp.exe",
         root / "rea-video" / ".venv" / "bin" / "yt-dlp",
@@ -952,19 +968,19 @@ def ytdlp_bin() -> Path:
     ]
     for cand in candidates:
         if cand.is_file():
-            return cand
+            return [str(cand)]
     found = shutil.which("yt-dlp")
     if found:
-        return Path(found)
+        return [found]
     raise FileNotFoundError(
         "未找到工作区 yt-dlp（rea-video/.venv 或 creatorhub/.venv），请在工作区虚拟环境执行 pip install yt-dlp yt-dlp-ejs"
     )
 
 
 def cmd_video_search(args: argparse.Namespace) -> int:
-    exe = ytdlp_bin()
+    cmd_prefix = ytdlp_cmd()
     proc = subprocess.run(
-        [str(exe), "--flat-playlist", "--dump-json", f"ytsearch{args.limit}:{args.query}"],
+        [*cmd_prefix, "--flat-playlist", "--dump-json", f"ytsearch{args.limit}:{args.query}"],
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -994,14 +1010,14 @@ def cmd_video_search(args: argparse.Namespace) -> int:
 
 
 def cmd_video_clip(args: argparse.Namespace) -> int:
-    exe = ytdlp_bin()
+    cmd_prefix = ytdlp_cmd()
     out_file = Path(args.out)
     out_file.parent.mkdir(parents=True, exist_ok=True)
     tmp_dir = out_file.parent / ".ytdlp-tmp"
     tmp_dir.mkdir(parents=True, exist_ok=True)
 
     cmd = [
-        str(exe),
+        *cmd_prefix,
         "--no-playlist",
         "--paths", f"temp:{tmp_dir}",
         "--download-sections", f"*{args.start}-{args.end}",
@@ -1564,7 +1580,7 @@ def main() -> int:
     p_insp.set_defaults(func=cmd_inspect_candidates)
 
     p_reg = sub.add_parser("register", help="经六维制作要求核验通过后，签收素材入 film/assets/ 并写入 credits.json")
-    p_reg.add_argument("--file", required=True, help="已核验通过的素材路径（materials/ 原件或 openfilm get 已拉取的 film/assets/ 文件）")
+    p_reg.add_argument("--file", required=True, help="已核验通过的素材路径（materials/ 原件或 openfilm media get 已拉取的 film/assets/ 文件）")
     p_reg.add_argument("--assets", required=True, help="目标 film/assets 目录")
     p_reg.add_argument("--shot", required=True, help="绑定的分镜 ID 或音轨槽位（如 s03 / ms-br-02 / bgm / sfx-hit）")
     p_reg.add_argument("--fit-reason", required=True, help="具体核验通过说明（>=12字：实看内容 + 台词语义对应 + 地域/构图/影调/稳像核验结论）")

@@ -49,7 +49,7 @@
 | `rea-video/` | 否 | [JuneYaooo/rea-video](https://github.com/JuneYaooo/rea-video)：拆解参考视频，用于复刻和二创 |
 | `creatorhub/` | 否 | [3441293738/creatorhub](https://github.com/3441293738/creatorhub)（已安装，服务由用户管理、可常驻；用户用桌面快捷方式「CreatorHub 启动 / 停止」（指向 `.agents/skills/short-video-pipeline/scripts/creatorhub/*.cmd`）自行启停；**自动发布暂停接入**：做片流程完成后不发布，发布全部由用户手动完成，agent 不调用任何发布类接口，也不启停服务；仅在用户显式要求时调用采集、分享下载、文案提取等非发布能力，本机接口 `http://127.0.0.1:8000`） |
 | `browsers/` | 否 | 浏览器内核：`ms-playwright/`（OpenFilm 渲染与新闻抓图/封面截图共用；CreatorHub 的 patchright 另用自己版本的内核，同放此处），以及可选的指纹浏览器 |
-| `.local/` | 否 | 配套仓库的设置、模型、缓存与局部工具：`openfilm/`、`openfilm-user/`（其中 `saved/` 下按 `broll/`、`music/`、`sfx/`、`series/` 存放跨期复用的公共素材，可被 `openfilm get my-media` 检索）、`rea-video/`、`skillhub/`（工作区隔离版 SkillHub CLI 与配置）、`maxhub/`（前置寻源三技能读取的 `api_key`）、`npm-cache/`、`pip-cache/` |
+| `.local/` | 否 | 配套仓库的设置、模型、缓存与局部工具：`openfilm/`、`openfilm-user/`（其中 `saved/` 下按 `broll/`、`music/`、`sfx/`、`series/` 存放跨期复用的公共素材，可被 `openfilm media get my-media` 检索）、`rea-video/`、`skillhub/`（工作区隔离版 SkillHub CLI 与配置）、`maxhub/`（前置寻源三技能读取的 `api_key`）、`npm-cache/`、`pip-cache/` |
 | `素材投递区/` | 否 | 后续各期视频与配套素材投递区（不进 git，同盘零重复拷贝）：`已粗剪/`（已处理可直接当母素材）、`未处理原片/`（需先粗剪与预处理）、`参考爆款/`（入口 C 复刻参考）、`待直发成片/`（入口 D 已有成片补齐文案/封面与审核交付） |
 | `runs/` | 否 | 归档：每次运行一个目录，外加总索引 `topics-log.jsonl` |
 

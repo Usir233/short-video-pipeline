@@ -3,10 +3,10 @@
 
 Designed specifically for local Windows / macOS / Linux execution with ZERO third-party dependencies:
 1) Dual-pool Chromium / GPU token bucket (`.local/locks/`):
-   - `render` pool (default 2 slots): wraps `openfilm render` (including LUT `gradedCopies` pre-bake),
+   - `render` pool (default 2 slots): wraps `openfilm film render` (including LUT `gradedCopies` pre-bake),
      auto-caps `--workers` (3 when dual-running, up to 4 when solo with ample RAM), and enforces
      Windows physical free-RAM circuit breaker (>= 3.5 GB before launching a new render).
-   - `preview` pool (default 2 slots): wraps `openfilm look`, Playwright `news-page`, and cover
+   - `preview` pool (default 2 slots): wraps `openfilm film look`, Playwright `news-page`, and cover
      screenshots so total Chromium processes across the entire machine stay <= 8 (`2*3 + 2 = 8`).
    - `flow_browser` pool (default 1 slot): strict serial queue for sidebar-browser Google Flow
      (`https://flow.google.com/`) & Google Flow Music (`https://www.flowmusic.app/`) operations so
@@ -816,7 +816,7 @@ def cmd_render(args: argparse.Namespace) -> int:
     owner = args.owner or f"render:{slot_id}"
     of_bin = _openfilm_bin()
 
-    with acquire_lease("render", owner=owner, timeout_sec=args.timeout, cmd_desc=f"openfilm render -> {out_abs.name}") as lease:
+    with acquire_lease("render", owner=owner, timeout_sec=args.timeout, cmd_desc=f"openfilm film render -> {out_abs.name}") as lease:
         if args.workers == "auto":
             avail = lease.get("available_ram_mb")
             if lease["other_busy_slots"] == 0 and (avail is None or avail >= 7500.0):
@@ -830,6 +830,7 @@ def cmd_render(args: argparse.Namespace) -> int:
 
         render_cmd = [
             of_bin,
+            "film",
             "render",
             "--fps",
             str(args.fps),
@@ -840,7 +841,7 @@ def cmd_render(args: argparse.Namespace) -> int:
             str(out_abs),
         ]
         if args.extra_args:
-            # argparse.REMAINDER 会保留分隔符 `--`；不剥掉的话 openfilm render 会把其后的 `--blur` 等当成位置参数（渲染目标）
+            # argparse.REMAINDER 会保留分隔符 `--`；不剥掉的话 openfilm film render 会把其后的 `--blur` 等当成位置参数（渲染目标）
             extra = list(args.extra_args)
             if extra and extra[0] == "--":
                 extra = extra[1:]
@@ -862,7 +863,7 @@ def cmd_look(args: argparse.Namespace) -> int:
     of_bin = _openfilm_bin()
     env = _build_workspace_env()
     look_args = [a for a in (args.look_args or []) if a != "--"]
-    cmd = [of_bin, "look", *look_args]
+    cmd = [of_bin, "film", "look", *look_args]
     with acquire_lease("preview", owner=owner, timeout_sec=args.timeout, cmd_desc=" ".join(cmd[:6])):
         proc = subprocess.run(cmd, cwd=str(film_dir), env=env)
         return proc.returncode
@@ -925,7 +926,7 @@ def main() -> int:
     p_st = sub.add_parser("status", help="查看重渲染池/预览池锁状态、剩余物理内存与素材认领概况")
     p_st.set_defaults(func=cmd_status)
 
-    p_ren = sub.add_parser("render", help="先跑 3s preflight-film 预检，再申领双路 GPU 渲染锁执行 openfilm render")
+    p_ren = sub.add_parser("render", help="先跑 3s preflight-film 预检，再申领双路 GPU 渲染锁执行 openfilm film render")
     p_ren.add_argument("--film-dir", default=".", help="OpenFilm 项目 film/ 目录")
     p_ren.add_argument("--out", required=True, help="输出 MP4 路径（相对 film-dir 或工作区）")
     p_ren.add_argument("--fps", type=int, default=30)
@@ -935,14 +936,14 @@ def main() -> int:
     p_ren.add_argument("--skip-preflight", action="store_true", help="跳过前置 preflight-film 静态预检")
     p_ren.add_argument("--owner", default="")
     p_ren.add_argument("--timeout", type=float, default=1800.0)
-    p_ren.add_argument("extra_args", nargs=argparse.REMAINDER, help="附加透传给 openfilm render 的参数")
+    p_ren.add_argument("extra_args", nargs=argparse.REMAINDER, help="附加透传给 openfilm film render 的参数")
     p_ren.set_defaults(func=cmd_render)
 
-    p_look = sub.add_parser("look", help="在轻量预览池(<=2 槽)配额内执行 openfilm look 抽帧")
+    p_look = sub.add_parser("look", help="在轻量预览池(<=2 槽)配额内执行 openfilm film look 抽帧")
     p_look.add_argument("--film-dir", default=".", help="OpenFilm 项目 film/ 目录")
     p_look.add_argument("--owner", default="")
     p_look.add_argument("--timeout", type=float, default=300.0)
-    p_look.add_argument("look_args", nargs=argparse.REMAINDER, help="`--` 后接 openfilm look 参数")
+    p_look.add_argument("look_args", nargs=argparse.REMAINDER, help="`--` 后接 openfilm film look 参数")
     p_look.set_defaults(func=cmd_look)
 
     p_ex = sub.add_parser("exec", help="在指定浏览器池(render/preview/flow_browser)配额内执行任意命令（如 Playwright 截封面或 Flow 串行任务）")

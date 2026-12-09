@@ -150,7 +150,7 @@
 | `L7` | **双色温无框对称交锋分屏** | 上下对称切割冷暖双域（上暗灰旧误区 + 下高对比新真相），两域文字均严格按 `x = 540px` 水平居中且在各自半区内垂直居中，配合 `DV4` 居中笔触划除。 |
 
 ### 类别 6：B-roll 蒙太奇选用、稳像防抖与六维签收 8 律（`B1–B8`）
-- `B1` **动静与竖屏源优先级**：**首选 Google Flow（`https://flow.google.com/`）在当前视频独立工作空间内定制的原生 `9:16` 竖屏稳像 `.mp4`（单支成片 `2–4` 段，每段 `3–6` 秒，提示词显式要求固定/缓云台机位且零画面文字与水印）** > 降级本地 Pixabay `9:16` 竖屏三脚架/云台稳像 `.mp4`（`fetch_asset.py stock --kind video` / `openfilm get video-search --orientation portrait`）> `L3/L6` 视窗内的 `16:9` 稳像 `.mp4` > 真实新闻/官网 3D 聚光截图（`PF6`）> Google Flow 定制 `9:16` 竖图叠前景矢量动效/2.5D 视差（`PF7`）。
+- `B1` **动静与竖屏源优先级**：**首选 Google Flow（`https://flow.google.com/`）在当前视频独立工作空间内定制的原生 `9:16` 竖屏稳像 `.mp4`（单支成片 `2–4` 段，每段 `3–6` 秒，提示词显式要求固定/缓云台机位且零画面文字与水印）** > 降级本地 Pixabay `9:16` 竖屏三脚架/云台稳像 `.mp4`（`fetch_asset.py stock --kind video` / `openfilm media get video-search --orientation portrait`）> `L3/L6` 视窗内的 `16:9` 稳像 `.mp4` > 真实新闻/官网 3D 聚光截图（`PF6`）> Google Flow 定制 `9:16` 竖图叠前景矢量动效/2.5D 视差（`PF7`）。
 - `B2` **单一连续镜头铁律**：截取区间 `[t_in, t_out]` 内严禁包含原素材自身的切镜跳变（`scdet score < 16`）。
 - `B3` **掐头去尾防黑屏死帧**：入片区间内严禁存在未显影黑屏或转场黑尾（全采样帧亮度均值 `YAVG ≥ 18`）。
 - `B4` **零内嵌脏字/水印**：严禁含原视频硬字幕、地名标（如 `YANTIAN, CHINA`）、商业广告牌（`#HelloHudsonYards`）或媒体台标。
