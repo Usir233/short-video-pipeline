@@ -63,6 +63,14 @@
 
 不额外安装第三方仓库，统一封装在 `.agents/skills/short-video-pipeline/scripts/`（`fetch_trends.py`、`fetch_asset.py`），源矩阵、降级链路与用法见 [sourcing.md](sourcing.md)。
 
+## 侧边栏浏览器 AI 创作平台（Google Flow / Google Flow Music · 优先素材通道）
+
+不安装本地重型推理仓库，直接复用内置侧边栏浏览器登录态，通过主 Agent 串行队列（`svp_concurrency.py` `flow_browser` 1 槽锁）+ `fetch_asset.py flow-init / flow-ingest / register` 接入：
+
+- **Google Flow（`https://flow.google.com/`）**：首选定制 `9:16` 竖屏 B-roll 视频（单片 `2–4` 段）与定制插图/隐喻背景。
+- **Google Flow Music（`https://www.flowmusic.app/`）**：首选按剪辑风格（`S01–S10` / `G0–G4`）定制无版权争议纯器乐 BGM（短音效仍走 OpenFilm `sfx-search`）。
+- **核心防串台铁律**：严格执行**「1 支成片 = 1 个独立平台工作空间（单片 `<run_id>`；入口 E 拆建 `<run_id>-00-master` ～ `<run_id>-04-v4` 共 5 个独立项目）」**，下载后立即 `flow-ingest` 迁入对应视频 `materials/{flow,flow-music}/` 保证工作区外零残留，详情见 [sourcing.md](sourcing.md)。
+
 ## 前置三平台独立数据寻源技能（SkillHub 工作区安装 · 与后段制作发布硬隔离）
 
 仅用于前置**找热点、选题调研、选素材**阶段，**与后续分镜脚本、OpenFilm 剪辑渲染、封面、文案、质检及手动发布完全割裂（非捆绑连跑流程）**；由工作区 `.agents/skills.json` 自动挂载发现，技能升级管理通过工作区局部 `.local/skillhub/bin/skillhub` 执行：

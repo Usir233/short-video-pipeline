@@ -45,7 +45,7 @@ description: 在本工作区按固定流程做竖屏短视频（统一只制作 
 | **前置独立找热点 / 选题 / 选素材（抖音、小红书、微信生态 · 与后段制作发布硬隔离）** | SkillHub 工作区三技能：`@user_2a9d366c/douyin`（`douyin-pro`）、`@user_2a9d366c/maxhub-xhs`（`xiaohongshu-pro`）、`@user_2a9d366c/wechat`（`wechat-pro`） | `.agents/skills/@user_2a9d366c/`（由 `.agents/skills.json` 注册；密钥读 `.local/maxhub/api_key`） | `.agents/skills/@user_2a9d366c/{douyin,maxhub-xhs,wechat}/SKILL.md` + [references/sourcing.md](references/sourcing.md) |
 | 选题（小红书/抖音热度）、取分享链（**可选，仅用户显式要求时调用**） | [3441293738/creatorhub](https://github.com/3441293738/creatorhub) | `creatorhub/` | `creatorhub/README.md`、`creatorhub/guide/platforms.json`、`/openapi.json` + [references/creatorhub-api.md](references/creatorhub-api.md) |
 | 复刻：拆解参考视频 | [JuneYaooo/rea-video](https://github.com/JuneYaooo/rea-video) | `rea-video/` | `rea-video/skills/rea-video/SKILL.md`、`rea-video/skills/rea-video/references/`、`rea-video/docs/` |
-| 素材（自带库 + 网络新闻/官图/视频切片 + 免版权图库） | [openfilm/openfilm](https://github.com/openfilm/openfilm) + `scripts/fetch_asset.py` | `node_modules/openfilm/`、`.agents/.../scripts/` | `node_modules/openfilm/SYSTEM_PROMPT.md`、`node_modules/openfilm/plugins/media/skills/media/SKILL.md`（`openfilm skill media`）+ [references/sourcing.md](references/sourcing.md) |
+| 素材（**首选 Google Flow 视频/图片 + Google Flow Music 配乐**，辅以 OpenFilm 库 + 官网实抓/视频切片 + Pixabay 降级图库） | Google Flow（`https://flow.google.com/`）+ Google Flow Music（`https://www.flowmusic.app/`，侧边栏浏览器串行队列）+ [openfilm/openfilm](https://github.com/openfilm/openfilm) + `scripts/fetch_asset.py` | 侧边栏浏览器 + `node_modules/openfilm/`、`.agents/.../scripts/` | [references/sourcing.md](references/sourcing.md)（含 Flow/Flow Music **1 视频 = 1 独立工作空间**规范）+ `node_modules/openfilm/SYSTEM_PROMPT.md`、`node_modules/openfilm/plugins/media/skills/media/SKILL.md`（`openfilm skill media`） |
 | 剪辑风格、渲染与特效工艺 | openfilm/openfilm + 本工作区规范与离线 LUT | `node_modules/openfilm/`、`.agents/.../references/`、`.agents/.../assets/luts/` | `node_modules/openfilm/SYSTEM_PROMPT.md`、`node_modules/openfilm/plugins/film/skills/film/SKILL.md`（`openfilm skill film`）、`node_modules/openfilm/plugins/film/SPEC.md` + [references/editing-styles.md](references/editing-styles.md) + [references/editing-vfx.md](references/editing-vfx.md) |
 | 三平台文案撰写（默认全部视频适用） | 本工作区规范 | `.agents/skills/short-video-pipeline/references/` | [references/copywriting.md](references/copywriting.md)（`content_archetype` 诚实钩子契约、三平台差异化 `title`/`desc`/`#话题` 规格、2026 抖音指数实测词库、分平台品牌主张策略与 `native_declaration`/`pinned_comment`/`chapters` 辅助字段） |
 | 三平台定制封面（通用商业杂志画报） | 本工作区规范 + 品牌固定图 | `.agents/skills/short-video-pipeline/references/`、`assets/brand/` | [references/cover-design.md](references/cover-design.md)（全图上部留白区水平+垂直双居中标题、顶部居中精确账号 IP 名、`6–12` 字凝练上限与全模态 OCR 三同频、5 套商业杂志拓扑 `C1–C5` 与 3D FaceMesh 正脸选帧） |
@@ -108,7 +108,7 @@ runs/
     │   └── out/                  rea-video 的拆片包
     ├── script/
     │   └── storyboard.json       脚本和分镜
-    ├── materials/                素材原件：搜索下载或生成工具给出的原始文件、裁剪转码前的文件、没被采用的备选；做封面时的 16–24 帧选片表 contact-sheet.jpg、原截帧与抠像过程稿放 materials/covers/
+    ├── materials/                素材原件：Google Flow 生成视频/图片（`materials/flow/`）、Google Flow Music 原曲（`materials/flow-music/`）、单支视频平台工作空间账本（`materials/flow-workspace.json`）、搜索下载或抓图原件、裁剪转码前的文件与未采用备选；做封面时的 16–24 帧选片表 contact-sheet.jpg、原截帧与抠像过程稿放 materials/covers/
     ├── film/                     OpenFilm 项目
     │   ├── film.html、looks/*.cube 和各镜页面
     │   └── assets/               成片实际用到的素材（含 prepare-voice 人声母带、normalize-sfx 音效与 build-bgm-bed 闪避床），外加 credits.json
@@ -237,18 +237,29 @@ runs/<YYYYMMDD-HHMM>-<话题短名>/
 
 按每镜的内容类型分流取素材，选最匹配的通道，不要硬套单一路径。
 
-> **API 与外部素材「先候选暂存 → 六维制作要求核验 → 签收入库」硬铁律（严禁盲拿第 1 条充数！）**：
-> 凡通过 API（`openfilm get *-search` 或 `fetch_asset.py stock / news-page / video-clip`）查找的视觉或音频素材，**严禁只看英文标题/标签随便抓第 1 条直接塞进成片**！必须执行三步准入：① 先按具象动作词拉取 `2–4` 个候选进 `materials/` 并生成 `candidate-sheet-*.jpg` 4 帧检视拼图（若用 `openfilm get --take` 拉入 `film/assets/`，必须立即跑 `fetch_asset.py inspect-candidates` 补出检视拼图；音频必跑 `qc_video.py probe-audio`）；② **亲自看图/测音逐项核对六维制作要求**（台词具体事实咬合禁万能水片、地域文化零穿帮零水印、竖屏主体避开底部字幕禁盲裁、影调色温契合本片 `S01–S10` 风格与 LUT、清晰稳像零抖动、音频配器情绪匹配——**不达标立即从 `film/assets/` 删除淘汰并重搜，绝不将就**）；③ 仅对核验通过的素材运行 `fetch_asset.py register --shot <镜号> --fit-reason "<≥12字具体实看核验结论>"` 签收入 `film/assets/credits.json`（未经签收的补充素材会被 `qc_video.py audit-render` 直接硬阻断）。
+> **【Google Flow / Flow Music 首选生成与「1 支成片 = 1 个独立平台工作空间」铁律（防串台硬规定）】**：
+> - **平台定位与分工**：**配乐（BGM）首选 Google Flow Music（`https://www.flowmusic.app/`）**按风格定制原创音乐（短音效 `<10s` 仍用 OpenFilm `sfx-search`）；**实拍氛围 B-roll 视频（单支成片上限放宽至 `2–4` 段）与专属定制插图首选 Google Flow（`https://flow.google.com/`）**生成原生 `9:16` 竖屏高稳像画面（若未登录、配额受限、触发验证码或超时，严禁绕过验证，按需请用户在侧边栏完成登录后继续，或自动降级回 Pixabay / OpenFilm CC0 库不阻塞生产）；**数据对照/业务推演仍用 OpenFilm 代码动效（B 类），科技新闻/官网 UI 仍用真实官图与截图（C 类）**。
+> - **1 视频 = 1 独立平台工作空间（严禁跨视频/跨槽混用！）**：单片流程（入口 A/B/C）在 Flow 与 Flow Music 各建 1 个以 `<YYYYMMDD-HHMM>-<话题短名>` 命名的独立工作空间；**入口 E 的 `00-master` 与 `01-v1`..`04-v4` 必须拆建 5 个互不混用的独立平台项目/工作空间**（`<run_id>-00-master`、`<run_id>-01-v1` ～ `<run_id>-04-v4`）。开工前先跑 `fetch_asset.py flow-init --materials <对应视频materials目录>` 落盘 `flow-workspace.json` 并锁位防撞。
+> - **侧边栏浏览器严格串行队列 + 外部零残留迁入**：由**主 Agent 通过 `browser` 子代理按单队列串行操作**（配合 `svp_concurrency.py` `flow_browser` 1 槽锁），**严禁多个并行剪辑子代理同时操作浏览器标签页**！每生成一个文件并下载后，**必须在切换下一个视频/槽位前**立即执行 `fetch_asset.py flow-ingest --file <浏览器下载文件> --materials <对应视频materials目录> --shot <镜号/bgm> --prompt "<提示词>" --project-url "<项目URL>"` 将文件移入该视频专属的 `materials/flow/` 或 `materials/flow-music/`（自动生成检视拼图并登记 `flow-workspace.json`，外部下载目录零残留）。
+> - **六维核验签收与 AI 原生声明联动**：Flow / Flow Music 产出的素材同样**不得跳过六维核验与 `fetch_asset.py register`**（额外检查无 AI 手指/人脸畸变、无乱码伪中文、无闪烁抖动与水印），签收时加 `--flow-workspace` / `--ai-generated` 写入 `film/assets/credits.json`，下游 `publish.json` 的 `native_declaration` 须如实提示勾选平台发布页原生 AI 声明开关（由 `qc_video.py` 自动联动校验，严禁在正文手打“AI生成”）。
+>
+> **素材「先候选暂存 → 六维制作要求核验 → 签收入库」硬铁律（严禁盲拿首条/盲用初稿充数！）**：
+> 凡通过 Google Flow / Flow Music 或 API（`openfilm get *-search` / `fetch_asset.py stock / news-page / video-clip`）获取的视觉或音频素材，**严禁未经看图/测音直接塞进成片**！必须执行三步准入：① 先落盘至 `materials/`（Flow/Flow Music 经 `flow-ingest`，API 图库按具象动作词拉取 `2–4` 个候选）并生成 `candidate-sheet-*.jpg` 4 帧检视拼图（若用 `openfilm get --take` 拉入 `film/assets/`，必须立即跑 `fetch_asset.py inspect-candidates` 补出检视拼图；音频必跑 `qc_video.py probe-audio`）；② **亲自看图/测音逐项核对六维制作要求**（台词具体事实咬合禁万能水片、地域文化零穿帮零水印零 AI 畸变/乱码中文字、竖屏主体避开底部字幕禁盲裁、影调色温契合本片 `S01–S10` 风格与 LUT、清晰稳像零抖动、音频配器情绪匹配——**不达标立即淘汰重生成或重搜，绝不将就**）；③ 仅对核验通过的素材运行 `fetch_asset.py register --shot <镜号> --fit-reason "<≥12字具体实看核验结论>"` 签收入 `film/assets/credits.json`（未经签收或缺少 Flow 工作空间标识的素材会被 `qc_video.py preflight-film / audit-render` 直接硬阻断）。
 
-- **A. 平台政策敏感词「哔」声消音、人声前置母带、音乐、归一化音效、已有自存素材**：
+- **A. 平台政策敏感词「哔」声消音、人声前置母带、Google Flow Music 配乐、归一化音效、已有自存素材**：
   - **口播合规敏感词扫描与「1000Hz 哔声 + 某X 字幕」前置母带（有人声必做）**：凡包含真人原片口播或分离干声，先运行 `"$SVP_PYTHON" "$SVP_ROOT/.agents/skills/short-video-pipeline/scripts/qc_video.py" scan-compliance --transcript <ASR.json或.srt> --out <materials/compliance-bleeps.json>` 自动检测国内短视频平台敏感词（跨平台词如 `抖音→某音`、`小红书→某红书`、`视频号→某频号`、`微信→某信`、`快手→某手`、`淘宝/拼多多→某宝/某多多`，广告法极限/暴利承诺词、私域导流词、财税电商灰产词及 `死/杀/破产/诈骗` 等高危风控词；正常保留亚马逊/独立站/领星/AI 等业务词）；再运行 `"$SVP_PYTHON" "$SVP_ROOT/.agents/skills/short-video-pipeline/scripts/qc_video.py" prepare-voice --in <源视频或vocals.wav> --out <film/assets/voice-treated.m4a> --bleeps <materials/compliance-bleeps.json>` 生成**等长零偏移**广播级压缩润色人声母带（对命中的敏感词精准静音并混入 `-18 dBFS` 标准 `1000Hz`「哔」声，同时下游全部字幕、花字、封面、文案同步替换为 `masked_text` 如 `某音`！若画面含违规平台 Logo/二维码同步打码或裁除）；
-  - **配乐与短音效归一化（严守跨平台商用音乐版权铁律）**：各平台 App 内置热门流行曲库仅限各自站内个人非商用，**商业/企业经营内容严禁扒取任一平台站内流行音乐跨平台混发**（变速/变调无法规避检测），全程先查 OpenFilm 本地复用库（`openfilm get my-media`），再查自带免费 CC0 库（`music-search`、`sfx-search`；离线动态贴纸 `sticker` 仅限高冲网感/轻量科普风点缀，商业纪实/电影风禁用）或 `fetch_asset.py stock --kind audio --source openverse`；全部 `<10s` 短音效入 `film/assets/` 后必须运行 `"$SVP_PYTHON" "$SVP_ROOT/.agents/skills/short-video-pipeline/scripts/qc_video.py" normalize-sfx film/assets` 统一峰值归一化至 `-3.0 dBTP`（自动硬拒真峰值 `< -30 dBTP` 的损坏静音废件）。
+  - **配乐首选 Google Flow Music 与短音效归一化（严守跨平台商用音乐版权铁律）**：各平台 App 内置热门流行曲库仅限各自站内个人非商用，**商业/企业经营内容严禁扒取任一平台站内流行音乐跨平台混发**（变速/变调无法规避检测）。
+    1. **主配乐（BGM）首选 Google Flow Music（`https://www.flowmusic.app/`）**：在当前视频专属工作空间内，按本片 `S01–S10` 剪辑风格与情绪定制原创纯音乐（无干扰人声演唱，与口播频段友好），下载后立刻经 `fetch_asset.py flow-ingest --kind music` 迁入 `materials/flow-music/`，过 `qc_video.py probe-audio` 并 `register --shot bgm --type ai_bgm --source "Google Flow Music" --flow-workspace "<workspace_id>" --ai-generated` 入库，再经 `qc_video.py build-bgm-bed` 生成自动侧链闪避与 `Silence Drop` 铺底床（入口 E 五槽必须在各自独立工作空间生成 5 首风格迥异的原曲，严禁跨片共用同一 BGM 文件）；
+    2. **降级与短音效（SFX `<10s`）**：若 Flow Music 不可用/超时，降级查 OpenFilm 本地复用库（`openfilm get my-media`）、免费 CC0 库（`music-search`）或 `fetch_asset.py stock --kind audio --source openverse`；全部短音效（`Whoosh / Hit / Paper / Tick` 等）仍走 OpenFilm `sfx-search` / `my-media`（离线动态贴纸 `sticker` 仅限高冲网感/轻量科普风点缀，商业纪实/电影风禁用），入 `film/assets/` 后必须运行 `"$SVP_PYTHON" "$SVP_ROOT/.agents/skills/short-video-pipeline/scripts/qc_video.py" normalize-sfx film/assets` 统一峰值归一化至 `-3.0 dBTP`（自动硬拒真峰值 `< -30 dBTP` 的损坏静音废件）。
 - **B. 具象业务叙事动效、真实数据图解与动态排印**：写成 **OpenFilm `1080×1920` 确定性叙事动效页面**（结合 [references/editing-vfx.md](references/editing-vfx.md) `KT1–KT8`、`DV1–DV8` 与当句真实业务载体——如 AI 对话气泡流、商品/Listing 批注卡、白板因果拆解树、双域对照表；**严禁脱离口播案例手搓“一根弯线+空转正方体”抽象废线，无真实数值严禁画伪进度条，严禁使用 CSS `transition` 或 `setTimeout/setInterval` 非确定性定时器**）。若投递区自带交互 `.html`，必须先剥离闭包/`transition`/`setTimeout` 重构为纯 `window.film.frame(t)` 竖屏安全区页面；若投递区自带时间戳 `.png` 组图，母片按秒数挂 `PF6` 聚光原图，子片 `v1–v3` 读图提取数据重绘为异构原生 HTML 动效。
 - **C. 科技巨头发布新闻 / 产品报道 / 真实产品界面画面 / 官方公众号与笔记一手事实**：先用 `fetch_trends.py --mode search` 或官方 RSS 定位一手官方新闻稿/博客链接（若事实线索来自微信公众号官方长文、小红书品牌官号笔记或抖音/视频号官方发布且已配 `MAXHUB_API_KEY`，可在前置选素材阶段用 `.agents/skills/@user_2a9d366c/{wechat,maxhub-xhs,douyin}` 提取正文事实与公开无水印原图线索暂存 `materials/`，取完即止，严禁搬运二创图文或绕过下方六维签收门禁），再调用 `scripts/fetch_asset.py` 抓取落盘：
   - `news-page`：用工作区 Playwright 抽取正文事实、下载官方高清配图、截 1080px 干净官网/真实软件 UI 首屏（供 `PF6` 3D 透视视窗使用，严禁用纯 CSS 假画山寨 App UI）；
   - `video-search` / `video-clip`：用工作区已有 `yt-dlp` 搜官方发布会/Demo 并按起止秒精准截取 ≤6 秒短片段。
-- **D. 通用实拍动态 B-roll / 氛围空镜 / 科普插图**：先查 `openfilm get my-media` → **优先补充 2–4 段 2–5 秒三脚架/云台稳像真实运动视频（`.mp4`）**：本机已接入免费 **Pixabay**，用具象画面词先跑 `fetch_asset.py stock --kind video --download 3 --out materials`（自动排 `9:16` 竖屏优先、剔除 `timelapse/cartoon/3d render` 并输出 `candidate-sheet-*.jpg`）或 `openfilm get video-search --prompt "..." --orientation portrait`（拉取后补跑 `inspect-candidates`）。**每段候选入 `film/assets/` 前必须看图通过六维制作要求与五项技术硬检**：① 首/中/尾帧亮度 `YAVG ≥ 18`；② 无内部硬切 `scdet < 16`；③ 稳像达标（`hf_jerk ≤ 2.40px` 且往复率 `≤ 2.50/s`，轻微微晃跑 `qc_video.py stabilize-broll`，仍超标直接淘汰换片）；④ 主体动作精准印证当句台词、地域文化与全片影调一致且零内嵌硬字幕/台标；⑤ 单片内及入口 E 跨 5 片 `64-bit dHash` 唯一且静图禁 `>2.2:1` 畸变盲裁，最后经 `fetch_asset.py register --shot <镜号> --fit-reason "<具体核验说明>"` 实名签收。
-- **E. 抽象概念 / 搜不到的专属场景**：用 agent 自带生图能力（9:16 竖屏）或 OpenFilm 已接生成服务——**静态生图入片必须做全画幅或杂志级出血构图并叠加与口播绑定的无框动态排印/光效前景**，禁止塞进小方盒或仅做 5% 慢推；生成视频一条片子最多 2 镜、每镜不超过 6 秒；生成失败或不可用时退回 B 类去框化代码动效。
+- **D. 动态 B-roll / 行业场景实景 / 氛围空镜（首选 Google Flow，降级 Pixabay/OpenFilm）**：
+  - **首选通道（Google Flow `https://flow.google.com/`）**：在当前视频专属 Flow 工作空间内，按分镜具象场景与本片 LUT 色调生成原生 `9:16` 竖屏、稳定运镜（`steady tripod / smooth slow gimbal`）、纯视觉零文字（提示词明确禁生成画面内文字与水印）的 **`2–4` 段 3–6 秒** B-roll 视频（`flow-ingest` 迁入 `materials/flow/` 并自动生成 4 帧检视拼图）；
+  - **降级通道（超时/配额受限/需真实纪录实拍时）**：无缝降级回 `openfilm get my-media` 或本地已接入的免费 **Pixabay**（`fetch_asset.py stock --kind video --download 3 --out materials` 或 `openfilm get video-search --prompt "..." --orientation portrait` + `inspect-candidates`）；
+  - **统一六维核验与五项技术硬检（Flow 与图库一视同仁）**：① 首/中/尾帧亮度 `YAVG ≥ 18`；② 无内部硬切 `scdet < 16`；③ 稳像达标（`hf_jerk ≤ 2.40px` 且往复率 `≤ 2.50/s`，轻微微晃跑 `qc_video.py stabilize-broll`，仍超标直接淘汰重生成/换片）；④ 主体动作精准印证当句台词、地域文化与全片影调一致且零 AI 肢体/文字畸变、零内嵌硬字幕/台标；⑤ 单片内及入口 E 跨 5 片 `64-bit dHash` 唯一且静图禁 `>2.2:1` 畸变盲裁，最后经 `fetch_asset.py register --shot <镜号> --fit-reason "<具体核验说明>"`（Flow 件附 `--type ai_video --source "Google Flow" --flow-workspace "<workspace_id>" --ai-generated`）实名签收。
+- **E. 抽象概念 / 定制视觉插图 / 专属氛围背景（首选 Google Flow）**：在当前视频专属 Google Flow 工作空间内生成原生 `9:16` 竖屏定制图片（`ai_image`）或短氛围视频（`ai_video`，连同 D 类单支成片建议总计 `2–4` 段）——**静态生图入片必须做全画幅或杂志级出血构图并采用 `PF7` 2.5D 景深视差或叠加与口播绑定的无框动态排印/光效前景**，禁止塞进小方盒或仅做 5% 慢推；若 Flow 不可用则降级 Agent 生图 / OpenFilm 已接生图服务，全部不可用时退回 B 类去框化代码动效。
 - **单支视频内视觉素材单次使用铁律**：同一支成片内，每一份视觉素材（B-roll `.jpg`/`.mp4`、贴纸、用户配套原图，品牌固定 Logo 与源口播视频除外）**严格仅允许使用 1 次（`count = 1`）**，严禁跨镜复用、同镜双层复用或入口 E 跨片改名复用。
 
 素材放哪里：
@@ -392,6 +403,7 @@ runs/<YYYYMMDD-HHMM>-<话题短名>/
 
 必须由主 agent 自己串行做的：
 
+- **Google Flow / Flow Music 侧边栏浏览器串行独占（核心防串台红线）**：`https://flow.google.com/` 与 `https://www.flowmusic.app/` 的所有建项目、提交生成、下载迁入操作**必须由主 Agent 通过 `browser` 子代理按单队列严格串行执行（配合 `svp_concurrency.py` `flow_browser` 1 槽锁）**——先切换/新建当前视频专属工作空间 → 完成生成并下载 → 立即 `flow-ingest` 迁入该视频 `materials/flow/` 或 `materials/flow-music/`，再切下一个视频/槽位；**严禁让并行的 `E4` 剪辑子代理各自直接操作侧边栏浏览器**，彻底杜绝多槽抢标签页与下载目录混料。
 - 单片流程（入口 A/B/C）写 `film.html`（子代理只写各自页面文件与素材）、单片渲染和出片自检。
 - 入口 E 的粗剪汇报与母素材确立（闸门 1）、母片定调与 4 子片规划（闸门 2）、全部 5 条成片与全部定制封面的最终看图复核、跨 5 片矩阵审核（`E5`）与 `delivery/` 统一交付包组装（`E6`）。
 - 步骤 6 的全部发布操作。
@@ -400,7 +412,7 @@ runs/<YYYYMMDD-HHMM>-<话题短名>/
 派出时的要求：
 
 - 子代理看不到你的上下文。交代清楚：运行目录、要先读的仓库 skill 的路径、输入文件、要产出的文件路径（按「归档规范」指定到运行目录里的具体位置）、执行命令前先在根目录或按正确层级执行环境脚本 `env.sh`、以及明确权限边界：
-  - **公共红线（所有入口子代理严禁）**：不发布、不调用付费生成、不在运行目录之外存放文件、不删改用户的外部源文件；
+  - **公共红线（所有入口子代理严禁）**：不发布、不擅自并行抢占侧边栏浏览器操作 Google Flow / Flow Music（统一由主 Agent 串行队列交付到各槽 `materials/flow/` 与 `materials/flow-music/`）、不调用未获同意的额外付费生成、不在运行目录之外存放文件、不删改用户的外部源文件；
   - **单片流程子代理额外禁止**：不改主项目的 `film.html`、不做整片渲染与最终文案；
   - **入口 E（`E4`）子代理隔离授权**：允许在自身专属目录 `variants/vN-<风格>/` 内写该子片的 `film/film.html`、渲染 `output/0N-vN-*.mp4` 并产出本子片封面/文案初稿，但**严禁修改 `raw/`、`master-assets/`、`master/` 及另外三条子片目录**。
 - 子代理交回的东西，主 agent 要自己打开文件或看图核对后再用，不只看它的汇报。
