@@ -8,7 +8,9 @@
   3) video-search       用工作区 yt-dlp 搜索官方发布会 / 产品 Demo（YouTube 等）
   4) video-clip         用工作区 yt-dlp + ffmpeg 按起止秒精准截取官方视频短片段至 materials/ 并生成检视帧
   5) inspect-candidates 对候选视频/图片（含 openfilm get 下载件）生成 4 帧检视拼图 candidate-sheet.jpg 与技术规格表
-  6) register           经人工/Agent 看图试听完成「六维制作要求核验」后，签收进 film/assets/ 并写入 credits.json（必带 --shot 与 --fit-reason）
+  6) register           经人工/Agent 看图试听完成「六维制作要求核验」后，签收进 film/assets/ 并写入 credits.json（必带 --shot 与 --fit-reason，支持 Flow 工作空间与 AI 标记）
+  7) flow-init          初始化单支视频/槽位专属的 Google Flow / Flow Music 独立工作空间账本（1 视频 = 1 独立平台项目，原子防撞）
+  8) flow-ingest        将侧边栏浏览器从 Flow / Flow Music 下载的文件立即迁入对应视频 materials/flow/ 或 flow-music/ 并生成检视拼图（外部零残留）
 """
 
 from __future__ import annotations
@@ -35,7 +37,9 @@ if str(_SCRIPTS_DIR) not in sys.path:
 
 from svp_concurrency import (  # noqa: E402
     acquire_lease,
+    canonical_flow_workspace_id,
     claim_asset_entry,
+    claim_flow_workspace,
     infer_batch_and_slot,
     is_asset_claimed,
 )
@@ -146,6 +150,36 @@ LAZY_FIT_REASON_RE = re.compile(
 
 VIDEO_EXTS = {".mp4", ".webm", ".mov", ".mkv", ".ogv"}
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp"}
+AUDIO_EXTS = {".mp3", ".wav", ".m4a", ".ogg", ".flac", ".aac"}
+FLOW_SOURCE_RE = re.compile(r"(?:google\s*flow|flow\s*music|flow\.google\.com|flowmusic\.app)", flags=re.IGNORECASE)
+AI_ASSET_TYPES = {"ai_video", "ai_image", "ai_bgm", "flow_video", "flow_image", "flow_music"}
+
+
+def _read_flow_workspace_manifest(materials_dir: Path) -> dict[str, Any]:
+    mf = materials_dir / "flow-workspace.json"
+    if not mf.is_file():
+        return {}
+    try:
+        data = json.loads(mf.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _write_flow_workspace_manifest(materials_dir: Path, data: dict[str, Any]) -> Path:
+    materials_dir.mkdir(parents=True, exist_ok=True)
+    mf = materials_dir / "flow-workspace.json"
+    mf.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return mf
+
+
+def _infer_sibling_materials_dir(assets_dir: Path) -> Path | None:
+    """For `<slot>/film/assets`, return `<slot>/materials` if resolvable."""
+    try:
+        cand = assets_dir.resolve().parent.parent / "materials"
+        return cand
+    except Exception:
+        return None
 
 
 def probe_visual_candidate(path: Path) -> dict[str, Any]:
@@ -1106,18 +1140,72 @@ def cmd_register(args: argparse.Namespace) -> int:
         explicit_batch=getattr(args, "batch_id", ""),
         explicit_slot=getattr(args, "slot", ""),
     )
+
+    flow_ws = (getattr(args, "flow_workspace", "") or "").strip()
+    flow_url = (getattr(args, "flow_url", "") or "").strip()
+    is_flow_source = bool(
+        FLOW_SOURCE_RE.search(args.source or "")
+        or FLOW_SOURCE_RE.search(args.url or "")
+        or FLOW_SOURCE_RE.search(flow_url)
+        or flow_ws
+        or args.type in {"flow_video", "flow_image", "flow_music"}
+    )
+    ai_generated = bool(
+        getattr(args, "ai_generated", False)
+        or is_flow_source
+        or (args.type or "").lower() in AI_ASSET_TYPES
+    )
+
+    # Auto-inherit Flow workspace metadata from sibling materials/flow-workspace.json when omitted
+    sib_mat = _infer_sibling_materials_dir(assets_dir)
+    sib_mf = _read_flow_workspace_manifest(sib_mat) if sib_mat else {}
+    if is_flow_source:
+        if not flow_ws:
+            flow_ws = str(sib_mf.get("workspace_id") or "").strip() or canonical_flow_workspace_id(batch_id, slot_id)
+        if not flow_url:
+            if (args.type or "").lower() in {"bgm", "ai_bgm", "flow_music", "audio"} or src.suffix.lower() in AUDIO_EXTS:
+                flow_url = str(sib_mf.get("flow_music_project_url") or args.url or "").strip()
+            else:
+                flow_url = str(sib_mf.get("flow_project_url") or args.url or "").strip()
+        is_music_reg = (
+            (args.type or "").lower() in {"bgm", "ai_bgm", "flow_music", "audio"}
+            or src.suffix.lower() in AUDIO_EXTS
+        )
+        ws_claim = claim_flow_workspace(
+            batch_id=batch_id,
+            slot_id=slot_id,
+            workspace_id=flow_ws,
+            flow_project_url="" if is_music_reg else flow_url,
+            flow_music_project_url=flow_url if is_music_reg else "",
+            materials_dir=sib_mat,
+        )
+        if not ws_claim.get("claimed"):
+            conflict = ws_claim.get("conflict_with") or {}
+            print(
+                f"错误：Google Flow / Flow Music 工作空间跨槽串台拦截({ws_claim.get('reason')})！\n"
+                f"工作空间 `{flow_ws}` / 项目链接 `{flow_url}` 已被 ({conflict.get('batch_id')} / {conflict.get('slot')}) 占用。\n"
+                "严格遵守「一支成片 = 一个独立平台工作空间」，请为当前视频切换专属工作空间后重新生成！",
+                file=sys.stderr,
+            )
+            return 3
+
     is_visual_supp = (
         (src.suffix.lower() in VIDEO_EXTS or src.suffix.lower() in IMAGE_EXTS)
         and src.name.lower() != "logo.png"
-        and args.type not in {"voice", "bgm", "sfx", "audio", "speaker_video"}
+        and args.type not in {"voice", "bgm", "ai_bgm", "flow_music", "sfx", "audio", "speaker_video"}
     )
     claim_info: dict[str, Any] | None = None
     if is_visual_supp and not getattr(args, "allow_duplicate", False):
+        # For Flow assets generated in the same video's dedicated project, avoid key collision on the
+        # shared project URL across distinct shots while still enforcing 64-bit dHash uniqueness!
+        claim_asset_id = f"flow:{flow_ws}:{slot_id}:{shot_id}:{src.stem}" if is_flow_source else ""
+        claim_url = "" if is_flow_source else args.url
         claim_info = claim_asset_entry(
             batch_id=batch_id,
             slot_id=slot_id,
             shot_id=shot_id,
-            url=args.url,
+            asset_id=claim_asset_id,
+            url=claim_url,
             title=src.stem,
             media_file=src,
         )
@@ -1131,25 +1219,293 @@ def cmd_register(args: argparse.Namespace) -> int:
             )
             return 3
 
+    credit_meta: dict[str, Any] = {
+        "type": args.type,
+        "source": args.source,
+        "url": args.url or flow_url,
+        "license": args.license,
+        "prompt": args.prompt,
+        "shot_id": shot_id,
+        "fit_verified": True,
+        "fit_reason": fit_reason,
+        "batch_id": batch_id,
+        "ai_generated": ai_generated,
+        "dhash": (claim_info.get("entry") or {}).get("dhash") if claim_info else None,
+    }
+    if flow_ws:
+        credit_meta["flow_workspace"] = flow_ws
+    if flow_url:
+        credit_meta["flow_project_url"] = flow_url
+
     copied = copy_to_openfilm_areas(
         src,
         assets_dir,
         args.name,
         args.save_reusable,
-        {
-            "type": args.type,
-            "source": args.source,
-            "url": args.url,
-            "license": args.license,
-            "prompt": args.prompt,
-            "shot_id": shot_id,
-            "fit_verified": True,
-            "fit_reason": fit_reason,
-            "batch_id": batch_id,
-            "dhash": (claim_info.get("entry") or {}).get("dhash") if claim_info else None,
-        },
+        credit_meta,
     )
-    print(json.dumps({"shot_id": shot_id, "batch_id": batch_id, "slot": slot_id, "fit_verified": True, **copied}, ensure_ascii=False, indent=2))
+    print(
+        json.dumps(
+            {
+                "shot_id": shot_id,
+                "batch_id": batch_id,
+                "slot": slot_id,
+                "fit_verified": True,
+                "ai_generated": ai_generated,
+                "flow_workspace": flow_ws or None,
+                "flow_project_url": flow_url or None,
+                **copied,
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
+    return 0
+
+
+# -------------------- 7 & 8. Google Flow / Flow Music workspace init & ingest --------------------
+
+def cmd_flow_init(args: argparse.Namespace) -> int:
+    mat_dir = Path(args.materials)
+    (mat_dir / "flow").mkdir(parents=True, exist_ok=True)
+    (mat_dir / "flow-music").mkdir(parents=True, exist_ok=True)
+
+    batch_id, slot_id = infer_batch_and_slot(
+        mat_dir,
+        explicit_batch=args.batch_id,
+        explicit_slot=args.slot,
+    )
+    existing = _read_flow_workspace_manifest(mat_dir)
+    ws_id = (args.workspace_id or existing.get("workspace_id") or canonical_flow_workspace_id(batch_id, slot_id)).strip()
+    flow_url = (args.flow_project_url or existing.get("flow_project_url") or "").strip()
+    music_url = (args.flow_music_project_url or existing.get("flow_music_project_url") or "").strip()
+
+    ws_claim = claim_flow_workspace(
+        batch_id=batch_id,
+        slot_id=slot_id,
+        workspace_id=ws_id,
+        flow_project_url=flow_url,
+        flow_music_project_url=music_url,
+        materials_dir=mat_dir,
+    )
+    if not ws_claim.get("claimed"):
+        conflict = ws_claim.get("conflict_with") or {}
+        print(
+            f"错误：Flow 工作空间命名/项目链接冲突({ws_claim.get('reason')})！"
+            f"与 ({conflict.get('batch_id')} / {conflict.get('slot')} -> {conflict.get('workspace_id')}) 重复。\n"
+            "每支视频必须使用独立平台工作空间（单片 `<run_id>`，入口 E `<run_id>-00-master`..`-04-v4`）！",
+            file=sys.stderr,
+        )
+        return 3
+
+    manifest = {
+        "schema_version": 1,
+        "updated_at": datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds"),
+        "batch_id": batch_id,
+        "slot": slot_id,
+        "workspace_id": ws_id,
+        "account_ip_name": args.account_ip or existing.get("account_ip_name") or "",
+        "editing_style": args.style or existing.get("editing_style") or "",
+        "flow_platform_url": "https://flow.google.com/",
+        "flow_project_name": ws_id,
+        "flow_project_url": flow_url,
+        "flow_music_platform_url": "https://www.flowmusic.app/",
+        "flow_music_project_name": ws_id,
+        "flow_music_project_url": music_url,
+        "local_dirs": {
+            "flow": rel_to_root(mat_dir / "flow"),
+            "flow_music": rel_to_root(mat_dir / "flow-music"),
+        },
+        "notes": args.notes or existing.get("notes") or "",
+        "assets": existing.get("assets") if isinstance(existing.get("assets"), list) else [],
+    }
+    mf_path = _write_flow_workspace_manifest(mat_dir, manifest)
+    print(
+        json.dumps(
+            {
+                "manifest": rel_to_root(mf_path),
+                "workspace_id": ws_id,
+                "batch_id": batch_id,
+                "slot": slot_id,
+                "flow_dir": manifest["local_dirs"]["flow"],
+                "flow_music_dir": manifest["local_dirs"]["flow_music"],
+                "flow_project_url": flow_url,
+                "flow_music_project_url": music_url,
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
+    return 0
+
+
+def cmd_flow_ingest(args: argparse.Namespace) -> int:
+    mat_dir = Path(args.materials)
+    song_url = (getattr(args, "flow_music_song_url", "") or "").strip()
+    temp_fetched: Path | None = None
+    if song_url and not args.file:
+        m_uid = re.search(r"/song/([0-9a-fA-F-]{8,64})", song_url)
+        if not m_uid:
+            print(f"错误：无法从 --flow-music-song-url 解析歌曲 UUID: {song_url}", file=sys.stderr)
+            return 2
+        clip_uid = m_uid.group(1)
+        direct_audio_url = f"https://storage.googleapis.com/producer-app-public/clips/{clip_uid}.m4a"
+        tmp_dir = mat_dir / "flow-music"
+        tmp_dir.mkdir(parents=True, exist_ok=True)
+        temp_fetched = tmp_dir / f".tmp-{clip_uid}.m4a"
+        try:
+            data, _ = http_get(direct_audio_url, timeout=30.0)
+            if len(data) < 4096:
+                raise ValueError(f"音频体积异常过小({len(data)}B)")
+            temp_fetched.write_bytes(data)
+        except Exception as exc:
+            if temp_fetched.exists():
+                temp_fetched.unlink(missing_ok=True)
+            print(f"错误：拉取 Flow Music 曲目音频失败({direct_audio_url}): {exc}", file=sys.stderr)
+            return 1
+        src = temp_fetched
+    else:
+        src = Path(args.file)
+        if not src.is_file():
+            print(f"错误：待迁入的 Flow/Flow Music 下载文件不存在: {src}", file=sys.stderr)
+            return 1
+    batch_id, slot_id = infer_batch_and_slot(
+        mat_dir,
+        explicit_batch=args.batch_id,
+        explicit_slot=args.slot,
+    )
+    existing = _read_flow_workspace_manifest(mat_dir)
+    ws_id = (args.workspace_id or existing.get("workspace_id") or canonical_flow_workspace_id(batch_id, slot_id)).strip()
+
+    ext = src.suffix.lower()
+    kind = args.kind
+    if kind == "auto":
+        if ext in AUDIO_EXTS:
+            kind = "music"
+        elif ext in VIDEO_EXTS:
+            kind = "video"
+        elif ext in IMAGE_EXTS:
+            kind = "image"
+        else:
+            print(f"错误：无法从扩展名 `{ext}` 推断素材类型，请显式传 `--kind video|image|music`", file=sys.stderr)
+            return 2
+
+    is_music = kind == "music"
+    sub_dir = mat_dir / ("flow-music" if is_music else "flow")
+    sub_dir.mkdir(parents=True, exist_ok=True)
+
+    flow_url = (args.project_url or existing.get("flow_music_project_url" if is_music else "flow_project_url") or "").strip()
+    ws_claim = claim_flow_workspace(
+        batch_id=batch_id,
+        slot_id=slot_id,
+        workspace_id=ws_id,
+        flow_project_url="" if is_music else flow_url,
+        flow_music_project_url=flow_url if is_music else "",
+        materials_dir=mat_dir,
+    )
+    if not ws_claim.get("claimed"):
+        conflict = ws_claim.get("conflict_with") or {}
+        print(
+            f"错误：Flow 工作空间冲突({ws_claim.get('reason')})！与 ({conflict.get('batch_id')} / {conflict.get('slot')}) 串台，已阻止入库。",
+            file=sys.stderr,
+        )
+        return 3
+
+    slot_tag = slugify(slot_id if not slot_id.startswith("pid-") else "single", 16)
+    shot_tag = slugify(args.shot or ("bgm" if is_music else "clip"), 20)
+    slug_tag = slugify(args.slug or src.stem, 28)
+    prefix = "flowmusic" if is_music else "flow"
+    if args.name:
+        dst_name = args.name
+    else:
+        dst_name = f"{prefix}-{slot_tag}-{shot_tag}-{slug_tag}{ext}"
+    dst = sub_dir / dst_name
+    if dst.exists() and dst.resolve() != src.resolve():
+        idx = 2
+        while (sub_dir / f"{dst.stem}-{idx}{ext}").exists():
+            idx += 1
+        dst = sub_dir / f"{dst.stem}-{idx}{ext}"
+
+    if src.resolve() != dst.resolve():
+        if args.copy:
+            shutil.copy2(src, dst)
+        else:
+            shutil.move(str(src), str(dst))
+
+    file_sha256 = hashlib.sha256(dst.read_bytes()).hexdigest()
+
+    # Update flow-workspace.json
+    manifest = existing if existing else {
+        "schema_version": 1,
+        "batch_id": batch_id,
+        "slot": slot_id,
+        "workspace_id": ws_id,
+        "flow_platform_url": "https://flow.google.com/",
+        "flow_project_name": ws_id,
+        "flow_project_url": "",
+        "flow_music_platform_url": "https://www.flowmusic.app/",
+        "flow_music_project_name": ws_id,
+        "flow_music_project_url": "",
+        "local_dirs": {
+            "flow": rel_to_root(mat_dir / "flow"),
+            "flow_music": rel_to_root(mat_dir / "flow-music"),
+        },
+        "assets": [],
+    }
+    manifest["updated_at"] = datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
+    manifest["workspace_id"] = ws_id
+    if is_music and flow_url:
+        manifest["flow_music_project_url"] = flow_url
+    elif not is_music and flow_url:
+        manifest["flow_project_url"] = flow_url
+
+    rel_dst = rel_to_root(dst)
+    asset_rec = {
+        "ingested_at": datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds"),
+        "platform": "Google Flow Music" if is_music else "Google Flow",
+        "kind": kind,
+        "shot_id": args.shot or ("bgm" if is_music else ""),
+        "workspace_id": ws_id,
+        "project_url": flow_url,
+        "prompt": args.prompt or "",
+        "file": rel_dst,
+        "sha256": file_sha256,
+        "ai_generated": True,
+    }
+    assets_list = manifest.setdefault("assets", [])
+    assets_list[:] = [it for it in assets_list if it.get("file") != rel_dst]
+    assets_list.append(asset_rec)
+    mf_path = _write_flow_workspace_manifest(mat_dir, manifest)
+
+    sheet_rel: str | None = None
+    probes: list[dict[str, Any]] = []
+    if not is_music:
+        sheet_rel, probes = build_candidate_sheet(
+            [dst], sub_dir / f"candidate-sheet-{dst.stem}.jpg"
+        )
+
+    out_payload = {
+        "manifest": rel_to_root(mf_path),
+        "workspace_id": ws_id,
+        "platform": asset_rec["platform"],
+        "kind": kind,
+        "file": rel_dst,
+        "sha256": file_sha256,
+        "moved_from_outside": not args.copy,
+        "candidate_sheet": sheet_rel,
+        "candidates_probe": probes,
+        "next_step": (
+            "请先跑 `qc_video.py probe-audio` 核验前6秒响度与情绪，再执行 "
+            f"`fetch_asset.py register --file {rel_dst} --assets <film/assets> --shot {args.shot or 'bgm'} "
+            f"--type ai_bgm --source 'Google Flow Music' --flow-workspace '{ws_id}' --ai-generated --fit-reason '<>=12字实听说明>'`，"
+            "随后执行 `qc_video.py build-bgm-bed` 生成自动闪避床。"
+            if is_music
+            else "请亲自看图打开 candidate_sheet 核验六维要求（无AI畸变/乱码中文字/水印、竖屏构图、影调稳像），再执行 "
+            f"`fetch_asset.py register --file {rel_dst} --assets <film/assets> --shot {args.shot or '<镜号>'} "
+            f"--type {'ai_video' if kind == 'video' else 'ai_image'} --source 'Google Flow' --flow-workspace '{ws_id}' --ai-generated --fit-reason '<>=12字实看说明>'`。"
+        ),
+    }
+    print(json.dumps(out_payload, ensure_ascii=False, indent=2))
     return 0
 
 
@@ -1214,15 +1570,46 @@ def main() -> int:
     p_reg.add_argument("--fit-reason", required=True, help="具体核验通过说明（>=12字：实看内容 + 台词语义对应 + 地域/构图/影调/稳像核验结论）")
     p_reg.add_argument("--name", default=None)
     p_reg.add_argument("--save-reusable", action="store_true")
-    p_reg.add_argument("--type", default="media")
+    p_reg.add_argument("--type", default="media", help="如 stock_video / stock_image / ai_video / ai_image / ai_bgm / sfx / news_image")
     p_reg.add_argument("--source", required=True)
     p_reg.add_argument("--url", default="")
     p_reg.add_argument("--license", default="")
     p_reg.add_argument("--prompt", default="")
+    p_reg.add_argument("--flow-workspace", default="", help="Google Flow / Flow Music 独立工作空间名（1视频=1空间，默认自动从 sibling materials/flow-workspace.json 继承）")
+    p_reg.add_argument("--flow-url", default="", help="Google Flow / Flow Music 对应项目的具体 URL")
+    p_reg.add_argument("--ai-generated", action="store_true", help="显式标记为 AI 生成素材（Flow / Flow Music 来源会自动置为 true，联动发布页原生 AI 声明核验）")
     p_reg.add_argument("--batch-id", default="", help="可选批次号（默认从 runs/<目录> 自动推断），跨槽/跨期原子判重")
     p_reg.add_argument("--slot", default="", help="可选槽位标识（如 master / v1 / v2 / v3 / v4，默认从路径自动推断）")
     p_reg.add_argument("--allow-duplicate", action="store_true", help="豁免跨槽视觉素材唯一性认领校验")
     p_reg.set_defaults(func=cmd_register)
+
+    p_fi = sub.add_parser("flow-init", help="初始化单支视频专属的 Google Flow / Flow Music 工作空间账本并原子锁位防串台")
+    p_fi.add_argument("--materials", required=True, help="目标视频的 materials 目录（如 runs/<run>/materials 或 runs/<run>/variants/v1-*/materials）")
+    p_fi.add_argument("--workspace-id", default="", help="可选显式工作空间名（默认自动生成 `<run_id>` 或 `<run_id>-00-master`..`-04-v4`）")
+    p_fi.add_argument("--flow-project-url", default="", help="Google Flow 新建项目后的具体项目 URL")
+    p_fi.add_argument("--flow-music-project-url", default="", help="Google Flow Music 对应项目/工作空间 URL")
+    p_fi.add_argument("--account-ip", default="", help="绑定账号 IP 名（如 跨境AI十亿增长局 / 时奕聊AI经营）")
+    p_fi.add_argument("--style", default="", help="剪辑风格代号（如 S01 / S02 / S04）")
+    p_fi.add_argument("--notes", default="")
+    p_fi.add_argument("--batch-id", default="")
+    p_fi.add_argument("--slot", default="")
+    p_fi.set_defaults(func=cmd_flow_init)
+
+    p_fing = sub.add_parser("flow-ingest", help="将浏览器从 Flow / Flow Music 下载的文件立即迁入对应视频 materials/ 并生成检视拼图")
+    p_fing.add_argument("--file", default="", help="浏览器下载的原始文件路径（默认 move 迁入，保证工作区外零残留；Flow Music 也可直接改传 --flow-music-song-url）")
+    p_fing.add_argument("--flow-music-song-url", default="", help="Google Flow Music 歌曲详情页链接（https://www.flowmusic.app/song/<uuid>），自动拉取对应 .m4a 并迁入 flow-music/")
+    p_fing.add_argument("--materials", required=True, help="目标视频的 materials 目录")
+    p_fing.add_argument("--kind", choices=["auto", "video", "image", "music"], default="auto")
+    p_fing.add_argument("--shot", default="", help="目标分镜 ID 或 bgm")
+    p_fing.add_argument("--slug", default="", help="文件短名（仅中英文数字与连字符）")
+    p_fing.add_argument("--name", default="", help="可选覆盖完整文件名")
+    p_fing.add_argument("--prompt", default="", help="生成时使用的提示词")
+    p_fing.add_argument("--project-url", default="", help="该素材所在的 Flow / Flow Music 项目 URL")
+    p_fing.add_argument("--workspace-id", default="", help="可选显式工作空间名（默认读 flow-workspace.json 或自动推断）")
+    p_fing.add_argument("--batch-id", default="")
+    p_fing.add_argument("--slot", default="")
+    p_fing.add_argument("--copy", action="store_true", help="复制而非移动源文件（仅源文件本就在工作区内时按需使用）")
+    p_fing.set_defaults(func=cmd_flow_ingest)
 
     args = p.parse_args()
     return args.func(args)

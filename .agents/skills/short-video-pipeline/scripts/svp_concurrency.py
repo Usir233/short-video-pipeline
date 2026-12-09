@@ -8,13 +8,18 @@ Designed specifically for local Windows / macOS / Linux execution with ZERO thir
      Windows physical free-RAM circuit breaker (>= 3.5 GB before launching a new render).
    - `preview` pool (default 2 slots): wraps `openfilm look`, Playwright `news-page`, and cover
      screenshots so total Chromium processes across the entire machine stay <= 8 (`2*3 + 2 = 8`).
+   - `flow_browser` pool (default 1 slot): strict serial queue for sidebar-browser Google Flow
+     (`https://flow.google.com/`) & Google Flow Music (`https://www.flowmusic.app/`) operations so
+     parallel subagents never collide on the same logged-in browser session or download directory.
 2) Dead-PID & heartbeat self-healing locks:
    - Uses atomic directory creation (`os.mkdir`) + `owner.json` storing `(pid, create_time, heartbeat_at)`.
    - Verifies both PID liveness and OS process creation timestamp (`OpenProcess` + `GetProcessTimes` on
      Windows) so crashed/timed-out subagent locks are reclaimed automatically without PID-reuse hazards.
-3) Cross-slot & multi-episode atomic asset anti-collision ledger (`.local/locks/asset-claims.json`):
-   - Atomically claims stock media IDs, URLs, cover frame timestamps, and 64-bit visual `dHash` values
-     per `batch_id` so parallel subagents never pick duplicate B-roll or cover frames.
+3) Cross-slot & multi-episode atomic asset & Flow-workspace anti-collision ledgers (`.local/locks/`):
+   - `asset-claims.json`: atomically claims stock/Flow media IDs, URLs, cover frame timestamps, and
+     64-bit visual `dHash` values per `batch_id` so parallel subagents never pick duplicate B-roll.
+   - `flow-workspaces.json`: atomically binds each video/slot (`batch_id`, `slot_id`) to a unique
+     Flow / Flow Music workspace ID and project URL (`1 video = 1 independent platform workspace`).
 """
 
 from __future__ import annotations
@@ -38,6 +43,7 @@ from typing import Any, Iterator
 POOL_DEFAULTS: dict[str, int] = {
     "render": int(os.environ.get("SVP_MAX_RENDER_SLOTS", "2")),
     "preview": int(os.environ.get("SVP_MAX_PREVIEW_SLOTS", "2")),
+    "flow_browser": int(os.environ.get("SVP_MAX_FLOW_BROWSER_SLOTS", "1")),
 }
 DEFAULT_MIN_FREE_RAM_MB = float(os.environ.get("SVP_MIN_FREE_RAM_MB", "3584"))
 HEARTBEAT_INTERVAL_SEC = 8.0
@@ -88,6 +94,51 @@ def infer_batch_and_slot(path_hint: Path | str | None, explicit_batch: str = "",
                 if m_var:
                     slot_id = m_var.group(1).split("-", 1)[0].lower()
     return (batch_id or "default-batch", slot_id or f"pid-{os.getpid()}")
+
+
+CANONICAL_SLOT_PREFIXES: dict[str, str] = {
+    "master": "00-master",
+    "00-master": "00-master",
+    "v1": "01-v1",
+    "01-v1": "01-v1",
+    "v2": "02-v2",
+    "02-v2": "02-v2",
+    "v3": "03-v3",
+    "03-v3": "03-v3",
+    "v4": "04-v4",
+    "04-v4": "04-v4",
+}
+
+
+def canonical_flow_workspace_id(batch_id: str, slot_id: str = "") -> str:
+    """Build deterministic `1 video = 1 workspace` name: `<run_id>` or `<run_id>-00-master`/`-01-v1`..`-04-v4`."""
+    b = re.sub(r"[^\w\u4e00-\u9fff-]+", "-", (batch_id or "default-run").strip()).strip("-_")
+    s_raw = (slot_id or "").strip().lower()
+    if s_raw in CANONICAL_SLOT_PREFIXES:
+        return f"{b}-{CANONICAL_SLOT_PREFIXES[s_raw]}"
+    if s_raw and not s_raw.startswith("pid-") and s_raw not in {"single", "default", "film"}:
+        s_clean = re.sub(r"[^\w\u4e00-\u9fff-]+", "-", s_raw).strip("-_")
+        if s_clean:
+            return f"{b}-{s_clean}"
+    return b
+
+
+def _normalize_project_url(url: str) -> str:
+    """Normalize Flow / Flow Music project URL; return '' for generic home/landing pages."""
+    u = (url or "").strip()
+    if not u:
+        return ""
+    u_clean = u.split("#", 1)[0].split("?", 1)[0].rstrip("/").lower()
+    generic_roots = {
+        "https://flow.google.com",
+        "https://flow.google.com/about",
+        "https://flow.google.com/fx",
+        "https://www.flowmusic.app",
+        "https://flowmusic.app",
+    }
+    if u_clean in generic_roots:
+        return ""
+    return u_clean
 
 
 # ---------------------------------------------------------------------------
@@ -581,6 +632,94 @@ def claim_asset_entry(
         return {"claimed": True, "entry": rec}
 
 
+def _flow_workspaces_file() -> Path:
+    return locks_dir() / "flow-workspaces.json"
+
+
+def _load_flow_workspaces_unlocked() -> list[dict[str, Any]]:
+    fp = _flow_workspaces_file()
+    if not fp.is_file():
+        return []
+    try:
+        raw = json.loads(fp.read_text(encoding="utf-8"))
+        if isinstance(raw, dict) and isinstance(raw.get("workspaces"), list):
+            return raw["workspaces"]
+    except Exception:
+        pass
+    return []
+
+
+def _save_flow_workspaces_unlocked(entries: list[dict[str, Any]]) -> None:
+    fp = _flow_workspaces_file()
+    tmp = fp.with_suffix(f".{os.getpid()}.tmp")
+    payload = {
+        "updated_at": datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds"),
+        "workspaces": entries,
+    }
+    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.replace(fp)
+
+
+def claim_flow_workspace(
+    batch_id: str,
+    slot_id: str,
+    workspace_id: str,
+    flow_project_url: str = "",
+    flow_music_project_url: str = "",
+    materials_dir: Path | str | None = None,
+) -> dict[str, Any]:
+    """Atomically bind `(batch_id, slot_id)` to a globally distinct Flow / Flow Music workspace & URL."""
+    ws_clean = workspace_id.strip()
+    ws_key = ws_clean.lower()
+    flow_url_norm = _normalize_project_url(flow_project_url)
+    music_url_norm = _normalize_project_url(flow_music_project_url)
+
+    with _claims_mutex():
+        entries = _load_flow_workspaces_unlocked()
+        for ex in entries:
+            same_owner = ex.get("batch_id") == batch_id and ex.get("slot") == slot_id
+            if same_owner:
+                continue
+            if ws_key and str(ex.get("workspace_id") or "").strip().lower() == ws_key:
+                return {
+                    "claimed": False,
+                    "reason": "workspace_id_collision",
+                    "conflict_with": ex,
+                }
+            ex_furl = _normalize_project_url(str(ex.get("flow_project_url") or ""))
+            if flow_url_norm and ex_furl and flow_url_norm == ex_furl:
+                return {
+                    "claimed": False,
+                    "reason": "flow_project_url_collision",
+                    "conflict_with": ex,
+                }
+            ex_murl = _normalize_project_url(str(ex.get("flow_music_project_url") or ""))
+            if music_url_norm and ex_murl and music_url_norm == ex_murl:
+                return {
+                    "claimed": False,
+                    "reason": "flow_music_project_url_collision",
+                    "conflict_with": ex,
+                }
+
+        existing_own = next(
+            (ex for ex in entries if ex.get("batch_id") == batch_id and ex.get("slot") == slot_id),
+            None,
+        )
+        rec = {
+            "updated_at": datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds"),
+            "batch_id": batch_id,
+            "slot": slot_id,
+            "workspace_id": ws_clean,
+            "flow_project_url": flow_project_url.strip() or (existing_own.get("flow_project_url", "") if existing_own else ""),
+            "flow_music_project_url": flow_music_project_url.strip() or (existing_own.get("flow_music_project_url", "") if existing_own else ""),
+            "materials_dir": rel_to_root(materials_dir) if materials_dir else (existing_own.get("materials_dir") if existing_own else None),
+        }
+        entries[:] = [ex for ex in entries if not (ex.get("batch_id") == batch_id and ex.get("slot") == slot_id)]
+        entries.append(rec)
+        _save_flow_workspaces_unlocked(entries)
+        return {"claimed": True, "entry": rec}
+
+
 # ---------------------------------------------------------------------------
 # OpenFilm & CLI Commands
 # ---------------------------------------------------------------------------
@@ -617,12 +756,15 @@ def _build_workspace_env() -> dict[str, str]:
 
 def cmd_status(_args: argparse.Namespace) -> int:
     batches = _load_claims_unlocked()
+    flow_ws = _load_flow_workspaces_unlocked()
     summary = {
         "available_ram_mb": get_available_ram_mb(),
         "min_free_ram_mb_floor": DEFAULT_MIN_FREE_RAM_MB,
         "render_pool": inspect_pool_status("render"),
         "preview_pool": inspect_pool_status("preview"),
+        "flow_browser_pool": inspect_pool_status("flow_browser"),
         "claimed_batches": {k: len(v) for k, v in batches.items()},
+        "claimed_flow_workspaces": len(flow_ws),
     }
     print(json.dumps(summary, ensure_ascii=False, indent=2))
     return 0
@@ -635,7 +777,20 @@ def cmd_render(args: argparse.Namespace) -> int:
         return 1
 
     out_raw = Path(args.out)
-    out_abs = (film_dir / out_raw).resolve() if not out_raw.is_absolute() else out_raw.resolve()
+    if out_raw.is_absolute():
+        out_abs = out_raw.resolve()
+    elif out_raw.parts and out_raw.parts[0] == "..":
+        out_abs = (film_dir / out_raw).resolve()
+    elif out_raw.parts and out_raw.parts[0] == "runs":
+        out_abs = (svp_root() / out_raw).resolve()
+    elif (
+        Path.cwd().resolve() != film_dir
+        and (Path.cwd() / out_raw.parent).exists()
+        and not (film_dir / out_raw.parent).exists()
+    ):
+        out_abs = (Path.cwd() / out_raw).resolve()
+    else:
+        out_abs = (film_dir / out_raw).resolve()
     out_abs.parent.mkdir(parents=True, exist_ok=True)
     env = _build_workspace_env()
 
@@ -790,8 +945,8 @@ def main() -> int:
     p_look.add_argument("look_args", nargs=argparse.REMAINDER, help="`--` 后接 openfilm look 参数")
     p_look.set_defaults(func=cmd_look)
 
-    p_ex = sub.add_parser("exec", help="在指定浏览器池(render/preview)配额内执行任意命令（如 Playwright 截封面）")
-    p_ex.add_argument("--pool", choices=["render", "preview"], default="preview")
+    p_ex = sub.add_parser("exec", help="在指定浏览器池(render/preview/flow_browser)配额内执行任意命令（如 Playwright 截封面或 Flow 串行任务）")
+    p_ex.add_argument("--pool", choices=["render", "preview", "flow_browser"], default="preview")
     p_ex.add_argument("--cwd", default="")
     p_ex.add_argument("--owner", default="")
     p_ex.add_argument("--timeout", type=float, default=600.0)

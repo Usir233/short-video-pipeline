@@ -46,6 +46,7 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import hashlib
 from html.parser import HTMLParser
 import json
 import math
@@ -5444,6 +5445,19 @@ def audit_film_dir(
                 "再用 `fetch_asset.py register --shot <镜号> --fit-reason '<具体实看核验结论>'` 签收入 `film/assets/credits.json`"
             )
 
+        # Verify Google Flow / Flow Music workspace binding & AI asset telemetry
+        flow_ai_meta = _collect_slot_flow_and_ai_meta(film_dir)
+        details["flow_ai_meta"] = flow_ai_meta
+        if flow_ai_meta["flow_entries_missing_workspace"]:
+            hard_failures.append(
+                f"Google Flow / Flow Music 素材缺少独立工作空间标识：{', '.join(flow_ai_meta['flow_entries_missing_workspace'][:5])} —— "
+                "请先执行 `fetch_asset.py flow-init --materials <materials目录>` 并在 `register` 时绑定 `--flow-workspace`（1 视频 = 1 独立平台工作空间）"
+            )
+        if flow_ai_meta["ai_video_count"] > 4:
+            warnings.append(
+                f"单支视频 Flow AI 生成视频片段数={flow_ai_meta['ai_video_count']} 超过推荐上限 2-4 段，建议控制节奏并与口播/代码图解交替搭配"
+            )
+
         # Run B-roll video YAVG/scdet/stability/double-motion & 64-bit dHash checks in parallel (4 threads)
         broll_qc: list[dict[str, Any]] = []
         dhash_map: list[tuple[str, int]] = []
@@ -6344,8 +6358,170 @@ def _infer_content_archetype(pub_path: Path, data: dict[str, Any]) -> str:
     return "actionable_method"
 
 
+_FLOW_SOURCE_RE = re.compile(
+    r"(?:google\s*flow|flow\s*music|flow\.google\.com|flowmusic\.app)", flags=re.IGNORECASE
+)
+_AI_VISUAL_TYPES = {"ai_video", "ai_image", "flow_video", "flow_image"}
+_AI_AUDIO_TYPES = {"ai_bgm", "flow_music", "ai_audio", "ai_voice"}
+_NO_AI_CLAIM_RE = re.compile(
+    r"(?:无需勾选|无需标注|不含\s*AIGC|不含\s*AI|无\s*AIGC|纯真人实拍|纯实拍原创)",
+    flags=re.IGNORECASE,
+)
+_HAS_AI_DECL_HINT_RE = re.compile(
+    r"(?:AI\s*生成|AI\s*合成|AIGC|含\s*AI|人工智能生成)", flags=re.IGNORECASE
+)
+
+
+def _norm_flow_project_url(url: str) -> str:
+    u = (url or "").strip().split("#", 1)[0].split("?", 1)[0].rstrip("/").lower()
+    if u in {
+        "",
+        "https://flow.google.com",
+        "https://flow.google.com/about",
+        "https://flow.google.com/fx",
+        "https://www.flowmusic.app",
+        "https://flowmusic.app",
+    }:
+        return ""
+    return u
+
+
+def _collect_slot_flow_and_ai_meta(film_dir: Path | None) -> dict[str, Any]:
+    """Summarize Google Flow / Flow Music workspace metadata and AI-generated asset usage for a slot."""
+    meta: dict[str, Any] = {
+        "has_ai_visual": False,
+        "has_ai_audio": False,
+        "ai_visual_files": [],
+        "ai_video_count": 0,
+        "ai_audio_files": [],
+        "flow_workspaces": [],
+        "flow_project_urls": [],
+        "flow_music_project_urls": [],
+        "flow_entries_missing_workspace": [],
+        "bgm_sha256": [],
+    }
+    if not film_dir or not film_dir.is_dir():
+        return meta
+
+    ws_set: set[str] = set()
+    flow_urls: set[str] = set()
+    music_urls: set[str] = set()
+    bgm_hashes: dict[str, str] = {}
+
+    sib_mf = film_dir.parent / "materials" / "flow-workspace.json"
+    sib_ws_id = ""
+    if sib_mf.is_file():
+        try:
+            mf_data = json.loads(sib_mf.read_text(encoding="utf-8"))
+            if isinstance(mf_data, dict):
+                sib_ws_id = str(mf_data.get("workspace_id") or "").strip()
+                if sib_ws_id:
+                    ws_set.add(sib_ws_id)
+                fu = _norm_flow_project_url(str(mf_data.get("flow_project_url") or ""))
+                if fu:
+                    flow_urls.add(fu)
+                mu = _norm_flow_project_url(str(mf_data.get("flow_music_project_url") or ""))
+                if mu:
+                    music_urls.add(mu)
+        except Exception:
+            pass
+
+    credits_path = film_dir / "assets" / "credits.json"
+    if credits_path.is_file():
+        try:
+            raw_cred = json.loads(credits_path.read_text(encoding="utf-8"))
+            cred_list = (
+                raw_cred
+                if isinstance(raw_cred, list)
+                else (raw_cred.get("items") if isinstance(raw_cred, dict) else [])
+            )
+        except Exception:
+            cred_list = []
+
+        for entry in cred_list or []:
+            if not isinstance(entry, dict):
+                continue
+            fname = str(entry.get("file") or "").strip()
+            bn = Path(fname).name if fname else ""
+            ext = Path(bn).suffix.lower() if bn else ""
+            etype = str(entry.get("type") or "").strip().lower()
+            esrc = str(entry.get("source") or "").strip()
+            eurl = str(entry.get("url") or "").strip()
+            fws = str(entry.get("flow_workspace") or "").strip()
+            furl = str(entry.get("flow_project_url") or "").strip()
+            eshot = str(entry.get("shot_id") or "").strip().lower()
+
+            is_audio = ext in {".mp3", ".wav", ".m4a", ".ogg", ".flac", ".aac"} or etype in (
+                _AI_AUDIO_TYPES | {"bgm", "sfx", "audio", "voice"}
+            )
+            is_video = ext in {".mp4", ".webm", ".mov", ".mkv", ".ogv"} or etype in {"ai_video", "flow_video", "stock_video"}
+            is_image = ext in {".jpg", ".jpeg", ".png", ".webp"} or etype in {"ai_image", "flow_image", "stock_image"}
+            is_flow = bool(
+                _FLOW_SOURCE_RE.search(esrc)
+                or _FLOW_SOURCE_RE.search(eurl)
+                or _FLOW_SOURCE_RE.search(furl)
+                or fws
+                or etype in {"flow_video", "flow_image", "flow_music"}
+            )
+            is_ai = bool(
+                entry.get("ai_generated") is True
+                or is_flow
+                or etype in (_AI_VISUAL_TYPES | _AI_AUDIO_TYPES)
+                or re.search(r"\b(?:ai[\s_-]*gen|veo|imagen|sora|runway|kling|suno|udio)\b", esrc, flags=re.IGNORECASE)
+            )
+
+            if fws:
+                ws_set.add(fws)
+            elif is_flow and not sib_ws_id and bn:
+                meta["flow_entries_missing_workspace"].append(bn)
+
+            cand_url = _norm_flow_project_url(furl or eurl)
+            if is_flow and cand_url:
+                if "flowmusic.app" in cand_url or is_audio:
+                    music_urls.add(cand_url)
+                else:
+                    flow_urls.add(cand_url)
+
+            if is_ai and (is_video or is_image):
+                meta["has_ai_visual"] = True
+                if bn and bn not in meta["ai_visual_files"]:
+                    meta["ai_visual_files"].append(bn)
+                    if is_video:
+                        meta["ai_video_count"] += 1
+            elif is_ai and is_audio:
+                meta["has_ai_audio"] = True
+                if bn and bn not in meta["ai_audio_files"]:
+                    meta["ai_audio_files"].append(bn)
+
+            # Record SHA-256 of registered BGM source file (for cross-slot BGM anti-clone check)
+            if is_audio and (etype in {"bgm", "ai_bgm", "flow_music"} or eshot == "bgm") and bn and bn.lower() != "bgm-bed.m4a":
+                ap = film_dir / "assets" / bn
+                if not ap.is_file() and entry.get("material_origin"):
+                    orig_raw = Path(str(entry["material_origin"]))
+                    if orig_raw.is_absolute():
+                        ap = orig_raw
+                    else:
+                        svp_r = Path(os.environ.get("SVP_ROOT", Path(__file__).resolve().parents[4]))
+                        ap = svp_r / orig_raw
+                if ap and ap.is_file():
+                    try:
+                        bgm_hashes[bn] = hashlib.sha256(ap.read_bytes()).hexdigest()
+                    except Exception:
+                        pass
+
+    meta["flow_workspaces"] = sorted(ws_set)
+    meta["flow_project_urls"] = sorted(flow_urls)
+    meta["flow_music_project_urls"] = sorted(music_urls)
+    meta["bgm_sha256"] = [[k, v] for k, v in sorted(bgm_hashes.items())]
+    return meta
+
+
 def audit_publish_json(
-    pub_path: Path, hard_failures: list[str], warnings: list[str], style_slot: str = "default"
+    pub_path: Path,
+    hard_failures: list[str],
+    warnings: list[str],
+    style_slot: str = "default",
+    ai_credits: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     data = json.loads(pub_path.read_text(encoding="utf-8"))
     archetype = _infer_content_archetype(pub_path, data)
@@ -6415,6 +6591,24 @@ def audit_publish_json(
             hard_failures.append(
                 f"publish.json [{plat}] 严禁在标题或正文手打“AI生成”声明（须改用发布页原生开关并在 `native_declaration` 标明）"
             )
+
+        # Native AI disclosure consistency check linked with film/assets/credits.json (Google Flow / Flow Music)
+        if ai_credits and ai_credits.get("has_ai_visual"):
+            vis_sample = ", ".join((ai_credits.get("ai_visual_files") or [])[:3])
+            if (
+                not native_decl.strip()
+                or _NO_AI_CLAIM_RE.search(native_decl)
+                or not _HAS_AI_DECL_HINT_RE.search(native_decl)
+            ):
+                hard_failures.append(
+                    f"publish.json [{plat}] 原生AI自主声明漏标或自相矛盾：credits.json 已使用 AI 生成视觉素材({vis_sample})，"
+                    "必须将 `native_declaration` 更新为明确勾选平台发布页原生 AI 声明开关（抖音「内容由AI生成」/ 小红书「【笔记含AI合成内容】」/ 视频号「AI 生成」），切勿写「无需勾选」"
+                )
+        elif ai_credits and ai_credits.get("has_ai_audio"):
+            if is_v2026_schema and (not native_decl.strip() or re.search(r"不含任何\s*AI", native_decl, flags=re.IGNORECASE)):
+                warnings.append(
+                    f"publish.json [{plat}] 使用了 Google Flow Music AI 配乐({', '.join((ai_credits.get('ai_audio_files') or [])[:2])})，建议在 `native_declaration` 中按实况注明配乐来源与对应平台自主声明选项"
+                )
 
         hits: list[str] = []
         for pat in DESC_SECONDS_PATTERNS:
@@ -7583,9 +7777,11 @@ def cmd_select_cover_frames(args: argparse.Namespace) -> int:
     if args.mode == "matrix":
         slots_order = ["master", "v1", "v2", "v3", "v4"]
         used_ts: list[float] = []
-        # Round-robin across slots so all 5 slots get top-tier frontal faces!
+        use_counts: dict[float, int] = {}
+        # Round-robin across slots so all 5 slots get top-tier frontal faces with zero same-platform reuse!
         for p_idx, plat in enumerate(plats):
-            for s_name in slots_order:
+            plat_used_ts: list[float] = []
+            for s_idx, s_name in enumerate(slots_order):
                 slot_dict = allocations.setdefault(s_name, {})
                 slot_ts = [v["t"] for v in slot_dict.values()]
                 chosen = next(
@@ -7598,9 +7794,33 @@ def cmd_select_cover_frames(args: argparse.Namespace) -> int:
                     None,
                 )
                 if chosen is None:
-                    chosen = next((c for c in passed_pool if c["t"] not in used_ts), passed_pool[p_idx % len(passed_pool)])
+                    chosen = next(
+                        (
+                            c
+                            for c in passed_pool
+                            if c["t"] not in used_ts
+                            and c["t"] not in plat_used_ts
+                            and c["t"] not in slot_ts
+                        ),
+                        None,
+                    )
+                if chosen is None:
+                    # Least-used candidate avoiding BOTH same-platform and same-slot collisions
+                    avail_strict = [
+                        c for c in passed_pool if c["t"] not in plat_used_ts and c["t"] not in slot_ts
+                    ]
+                    if avail_strict:
+                        chosen = min(avail_strict, key=lambda c: (use_counts.get(c["t"], 0), -float(c.get("rank_score", 0.0))))
+                if chosen is None:
+                    avail_plat = [c for c in passed_pool if c["t"] not in plat_used_ts]
+                    if avail_plat:
+                        chosen = min(avail_plat, key=lambda c: (use_counts.get(c["t"], 0), -float(c.get("rank_score", 0.0))))
+                if chosen is None:
+                    chosen = passed_pool[(p_idx * len(slots_order) + s_idx) % len(passed_pool)]
                 slot_dict[plat] = chosen
                 used_ts.append(chosen["t"])
+                plat_used_ts.append(chosen["t"])
+                use_counts[chosen["t"]] = use_counts.get(chosen["t"], 0) + 1
     else:
         slot_dict = {}
         used_ts_s: list[float] = []
@@ -7971,8 +8191,17 @@ def cmd_audit_render(args: argparse.Namespace) -> int:
 
     pub_checks: dict[str, Any] = {}
     if args.publish_json:
+        ai_cred_summary = (
+            film_checks.get("flow_ai_meta")
+            if isinstance(film_checks, dict) and film_checks.get("flow_ai_meta")
+            else _collect_slot_flow_and_ai_meta(film_dir)
+        )
         pub_checks = audit_publish_json(
-            Path(args.publish_json), hard_failures, warnings, style_slot=style_slot
+            Path(args.publish_json),
+            hard_failures,
+            warnings,
+            style_slot=style_slot,
+            ai_credits=ai_cred_summary,
         )
 
     report = {
@@ -8040,6 +8269,7 @@ def extract_slot_fingerprint(slot_name: str, slot_dir: Path) -> dict[str, Any]:
         "fullscreen_speaker_ratio": 0.0,
         "pip_ratio": 0.0,
         "broll_dhashes": {},
+        "flow_ai_meta": _collect_slot_flow_and_ai_meta(film_dir),
     }
 
     if sub_html.is_file():
@@ -8287,6 +8517,50 @@ def cmd_audit_matrix(args: argparse.Namespace) -> int:
             f"跨片补充素材改名克隆违规：检测到多片共用相同/同源 B-roll 画面({'; '.join(cross_broll_clones[:5])})"
         )
 
+    # 4.5. Cross-slot Google Flow / Flow Music workspace & BGM strict 1:1 isolation check
+    seen_flow_ws: dict[str, str] = {}
+    seen_flow_urls: dict[str, str] = {}
+    seen_music_urls: dict[str, str] = {}
+    seen_bgm_sha: dict[str, tuple[str, str]] = {}
+    for fp in fingerprints:
+        sn = fp["slot"]
+        fm = fp.get("flow_ai_meta") or {}
+        for ws in fm.get("flow_workspaces") or []:
+            wk = str(ws).strip().lower()
+            if not wk:
+                continue
+            prev = seen_flow_ws.get(wk)
+            if prev and prev != sn:
+                hard_failures.append(
+                    f"跨 5 片 Flow 工作空间串台违规：`{prev}` 与 `{sn}` 共用同一平台工作空间名 `{ws}`（必须严格执行 1 视频 = 1 独立平台工作空间）"
+                )
+            else:
+                seen_flow_ws[wk] = sn
+        for fu in fm.get("flow_project_urls") or []:
+            prev = seen_flow_urls.get(fu)
+            if prev and prev != sn:
+                hard_failures.append(
+                    f"跨 5 片 Google Flow 项目链接串台违规：`{prev}` 与 `{sn}` 共用同一 Flow 项目 `{fu}`（每条视频须在独立 Flow 项目内生成）"
+                )
+            else:
+                seen_flow_urls[fu] = sn
+        for mu in fm.get("flow_music_project_urls") or []:
+            prev = seen_music_urls.get(mu)
+            if prev and prev != sn:
+                hard_failures.append(
+                    f"跨 5 片 Google Flow Music 工作空间串台违规：`{prev}` 与 `{sn}` 共用同一音乐项目 `{mu}`"
+                )
+            else:
+                seen_music_urls[mu] = sn
+        for bname, bsha in fm.get("bgm_sha256") or []:
+            prev_pair = seen_bgm_sha.get(bsha)
+            if prev_pair and prev_pair[0] != sn:
+                hard_failures.append(
+                    f"跨 5 片配乐文件克隆违规：`{prev_pair[0]}/{prev_pair[1]}` 与 `{sn}/{bname}` 使用了完全相同的 BGM 原文件（每条视频须生成独立风格配乐）"
+                )
+            else:
+                seen_bgm_sha[bsha] = (sn, bname)
+
     # 5. Pacing & visual-mode separation check
     v1_fp = next((f for f in fingerprints if f["canonical_slot"] == "v1"), None)
     v2_fp = next((f for f in fingerprints if f["canonical_slot"] == "v2"), None)
@@ -8370,7 +8644,13 @@ def cmd_audit_matrix(args: argparse.Namespace) -> int:
         pub_p = sdir / "publish" / "publish.json"
         if pub_p.is_file():
             try:
-                audit_publish_json(pub_p, hard_failures, warnings, style_slot=cslot)
+                audit_publish_json(
+                    pub_p,
+                    hard_failures,
+                    warnings,
+                    style_slot=cslot,
+                    ai_credits=fp.get("flow_ai_meta"),
+                )
                 pdata = json.loads(pub_p.read_text(encoding="utf-8"))
                 for plat, pcfg in (pdata.get("platforms") or {}).items():
                     t_str = re.sub(r"\s+", "", str(pcfg.get("title") or "")).lower()
