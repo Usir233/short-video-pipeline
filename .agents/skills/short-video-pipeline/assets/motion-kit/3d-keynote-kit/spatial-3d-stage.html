@@ -1,0 +1,340 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1080, height=1920">
+<style>
+  html, body {
+    margin: 0; padding: 0; width: 1080px; height: 1920px;
+    background: #04070A; overflow: hidden;
+  }
+  #gl { position: absolute; inset: 0; width: 1080px; height: 1920px; display: block; }
+  /* Clean Keynote air typography strictly above 3D sculpture crown (540px centered, left=right=90px >= 84px) */
+  .air-label {
+    position: absolute; left: 90px; width: 900px; top: 138px;
+    text-align: center; pointer-events: none;
+  }
+  .air-kicker {
+    font-family: "Bahnschrift", "Microsoft YaHei", sans-serif;
+    font-size: 24px; font-weight: 700; letter-spacing: 9px;
+    color: rgba(168, 226, 214, 0.90);
+    text-transform: uppercase;
+    margin-bottom: 6px;
+  }
+  .air-title {
+    font-family: "Noto Serif SC", "STZhongsong", serif;
+    font-size: 76px; font-weight: 900; letter-spacing: 6px;
+    background: linear-gradient(180deg, #FFFDF7 10%, #F1D89F 70%, #BA8D3E 100%);
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    filter: drop-shadow(0 10px 28px rgba(0, 0, 0, 0.85));
+    line-height: 1.05;
+  }
+  .air-title.emerald {
+    background: linear-gradient(180deg, #FFFFFF 8%, #A5F3E3 56%, #34C9A8 100%);
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    filter: drop-shadow(0 0 34px rgba(52, 201, 168, 0.50)) drop-shadow(0 10px 26px rgba(0,0,0,0.85));
+  }
+</style>
+</head>
+<body>
+<canvas id="gl" width="1080" height="1920"></canvas>
+<div class="air-label" id="air1" style="opacity:0;">
+  <div class="air-kicker">01 · PHASE ONE</div>
+  <div class="air-title">锚点词一</div>
+</div>
+<div class="air-label" id="air2" style="opacity:0;">
+  <div class="air-kicker" style="color:rgba(255,204,76,0.95);">02 · QUESTION</div>
+  <div class="air-title">核心追问</div>
+</div>
+<div class="air-label" id="air3" style="opacity:0;">
+  <div class="air-kicker" style="color:#7CEAD3;">03 · ARCHITECTURE</div>
+  <div class="air-title emerald">核心结论</div>
+</div>
+
+<script type="module">
+// Requires BOTH film/vendor/three.module.js AND film/vendor/three.core.js from node_modules/three/build/
+import * as THREE from "../vendor/three.module.js";
+
+const clamp = (v, a = 0, b = 1) => (v < a ? a : v > b ? b : v);
+const inv = (t, a, b) => (b <= a ? (t >= a ? 1 : 0) : clamp((t - a) / (b - a)));
+const easeOutExpo = (x) => { const c = clamp(x); return c === 1 ? 1 : 1 - Math.pow(2, -10 * c); };
+const easeInOutCubic = (x) => { const c = clamp(x); return c < 0.5 ? 4*c*c*c : 1 - Math.pow(-2*c + 2, 3) / 2; };
+const easeOutBack = (x) => { const c = clamp(x), c1 = 1.65, c3 = c1 + 1; return 1 + c3*Math.pow(c-1,3) + c1*Math.pow(c-1,2); };
+function hash(n) { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453123; return s - Math.floor(s); }
+
+const canvas = document.getElementById("gl");
+const renderer = new THREE.WebGLRenderer({
+  canvas, antialias: true, alpha: false, preserveDrawingBuffer: true, powerPreference: "high-performance",
+});
+renderer.setSize(1080, 1920, false);
+renderer.setPixelRatio(1);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.28;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x04080C);
+scene.fog = new THREE.FogExp2(0x04080C, 0.048);
+
+const camera = new THREE.PerspectiveCamera(35, 1080 / 1920, 0.1, 100);
+camera.position.set(0, 0.35, 10.6);
+
+// Procedural Apple-Keynote Softbox HDR Environment via PMREMGenerator
+const envScene = new THREE.Scene();
+envScene.background = new THREE.Color(0x081018);
+[
+  [18, 6, 0xFFF5DE, [0, 10, 4]],
+  [8, 16, 0x62EED6, [-12, 3, 2]],
+  [8, 14, 0xFFBC42, [12, 2, -2]],
+  [14, 4, 0xFFF2D6, [0, -6, 9]],
+].forEach(([w, h, col, pos]) => {
+  const sb = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: col }));
+  sb.position.set(...pos); sb.lookAt(0, 0, 0); envScene.add(sb);
+});
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(envScene, 0.04).texture;
+
+const keyLight = new THREE.DirectionalLight(0xFFF3D6, 3.0);
+keyLight.position.set(4.5, 7.0, 6.0);
+scene.add(keyLight);
+const rimCyan = new THREE.PointLight(0x4EEBD0, 36, 26);
+rimCyan.position.set(-4.5, 3.2, -2.2);
+scene.add(rimCyan);
+const rimGold = new THREE.PointLight(0xFFBA38, 38, 26);
+rimGold.position.set(4.5, 2.0, -1.8);
+scene.add(rimGold);
+
+const matBrushedGold = new THREE.MeshPhysicalMaterial({
+  color: 0xF5C453, metalness: 0.94, roughness: 0.16, clearcoat: 0.9, clearcoatRoughness: 0.10,
+});
+const matObsidian = new THREE.MeshPhysicalMaterial({
+  color: 0x101820, metalness: 0.50, roughness: 0.14, clearcoat: 1.0, clearcoatRoughness: 0.06,
+});
+const matEmeraldCrystal = new THREE.MeshPhysicalMaterial({
+  color: 0x2CE0B8, emissive: 0x0B463A, emissiveIntensity: 0.72, metalness: 0.24, roughness: 0.06, clearcoat: 1.0, clearcoatRoughness: 0.04,
+});
+const matAmberGlass = new THREE.MeshPhysicalMaterial({
+  color: 0xFFB830, emissive: 0x522B00, emissiveIntensity: 0.58, metalness: 0.84, roughness: 0.12, clearcoat: 1.0, clearcoatRoughness: 0.05,
+});
+
+// Hero Stage vertical center y = 1.48 maps to unobstructed y = 310..810px above speaker crown!
+const STAGE_Y = 1.48;
+
+const plinthDisc = new THREE.Mesh(
+  new THREE.CylinderGeometry(1.55, 1.62, 0.04, 72),
+  new THREE.MeshPhysicalMaterial({ color: 0x0A131A, metalness: 0.85, roughness: 0.18, transparent: true, opacity: 0.72 })
+);
+plinthDisc.position.set(0, STAGE_Y - 1.08, 0);
+scene.add(plinthDisc);
+
+const plinthGlowRing = new THREE.Mesh(
+  new THREE.TorusGeometry(1.58, 0.014, 16, 96),
+  new THREE.MeshBasicMaterial({ color: 0x62EED6, transparent: true, opacity: 0.45 })
+);
+plinthGlowRing.rotation.x = Math.PI / 2;
+plinthGlowRing.position.set(0, STAGE_Y - 1.06, 0);
+scene.add(plinthGlowRing);
+
+const rayCanvas = document.createElement("canvas");
+rayCanvas.width = 512; rayCanvas.height = 512;
+const rx = rayCanvas.getContext("2d");
+const rGrad = rx.createRadialGradient(256, 256, 10, 256, 256, 256);
+rGrad.addColorStop(0, "rgba(255, 208, 96, 0.58)");
+rGrad.addColorStop(0.45, "rgba(44, 218, 184, 0.24)");
+rGrad.addColorStop(1, "rgba(4, 8, 12, 0)");
+rx.fillStyle = rGrad; rx.fillRect(0, 0, 512, 512);
+const glowPlane = new THREE.Mesh(
+  new THREE.PlaneGeometry(7.2, 7.2),
+  new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(rayCanvas), transparent: true, opacity: 0.92, depthWrite: false, blending: THREE.AdditiveBlending })
+);
+glowPlane.position.set(0, STAGE_Y, -3.2);
+scene.add(glowPlane);
+
+const godCone = new THREE.Mesh(
+  new THREE.ConeGeometry(2.8, 6.2, 48, 1, true),
+  new THREE.MeshBasicMaterial({ color: 0xFFE6A8, transparent: true, opacity: 0.055, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending })
+);
+godCone.position.set(0, STAGE_Y + 1.8, -0.8);
+scene.add(godCone);
+
+// Beat 1 Sculpture: Brushed-Gold Tiered Pillar / Monolith (customize geometry per topic!)
+const s1Group = new THREE.Group();
+for (let k = 0; k < 5; k++) {
+  const bar = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.42 + k * 0.30, 0.32), k === 4 ? matEmeraldCrystal : matBrushedGold);
+  bar.position.set((k - 2) * 0.44, -0.85 + (0.42 + k * 0.30) * 0.5, 0);
+  s1Group.add(bar);
+}
+const s1Ring = new THREE.Mesh(new THREE.TorusGeometry(1.32, 0.022, 16, 96), matBrushedGold);
+s1Ring.rotation.x = Math.PI * 0.38;
+s1Group.add(s1Ring);
+scene.add(s1Group);
+
+// Beat 2 Sculpture: Extruded 3D Liquid-Gold "?"
+const s2Group = new THREE.Group();
+const qPts = [
+  new THREE.Vector3(-0.56, 0.54, 0), new THREE.Vector3(-0.44, 0.96, 0), new THREE.Vector3(0.05, 1.14, 0),
+  new THREE.Vector3(0.54, 0.94, 0), new THREE.Vector3(0.58, 0.48, 0), new THREE.Vector3(0.26, 0.14, 0),
+  new THREE.Vector3(0.02, -0.14, 0), new THREE.Vector3(0.00, -0.44, 0),
+];
+s2Group.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(qPts), 72, 0.21, 32, false), matAmberGlass));
+const capStart = new THREE.Mesh(new THREE.SphereGeometry(0.21, 24, 24), matAmberGlass); capStart.position.copy(qPts[0]);
+const capEnd = new THREE.Mesh(new THREE.SphereGeometry(0.21, 24, 24), matAmberGlass); capEnd.position.copy(qPts[qPts.length - 1]);
+const qDot = new THREE.Mesh(new THREE.SphereGeometry(0.23, 32, 32), matBrushedGold); qDot.position.set(0, -0.96, 0);
+const qOrbit1 = new THREE.Mesh(new THREE.TorusGeometry(1.42, 0.018, 16, 96), matBrushedGold); qOrbit1.rotation.set(1.12, 0.4, 0);
+const qOrbit2 = new THREE.Mesh(new THREE.TorusGeometry(1.66, 0.013, 16, 96), matEmeraldCrystal); qOrbit2.rotation.set(-0.95, -0.5, 0);
+s2Group.add(capStart, capEnd, qDot, qOrbit1, qOrbit2);
+s2Group.visible = false;
+scene.add(s2Group);
+
+// Beat 3 Sculpture: 3D Emerald-Gold Network + 24 Shatter-Morph Fragments
+const s3Group = new THREE.Group();
+const coreMesh = new THREE.Mesh(new THREE.OctahedronGeometry(0.64, 0), matEmeraldCrystal);
+const cageMesh = new THREE.Mesh(
+  new THREE.IcosahedronGeometry(0.94, 0),
+  new THREE.MeshPhysicalMaterial({ color: 0xF5C453, metalness: 0.95, roughness: 0.14, wireframe: true })
+);
+s3Group.add(coreMesh, cageMesh);
+const nodeCoords = [
+  [ 1.32,  0.48,  0.34], [-1.32,  0.44, -0.24], [ 0.92, -0.68,  0.60],
+  [-0.94, -0.64,  0.54], [ 0.16,  1.12, -0.40], [-0.20, -1.04, -0.38],
+];
+nodeCoords.forEach((p, idx) => {
+  const v = new THREE.Vector3(...p);
+  const sp = new THREE.Mesh(new THREE.SphereGeometry(idx % 2 === 0 ? 0.21 : 0.18, 28, 28), idx % 2 === 0 ? matBrushedGold : matEmeraldCrystal);
+  sp.position.copy(v); s3Group.add(sp);
+  const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, v.length(), 12), matBrushedGold);
+  strut.position.copy(v).multiplyScalar(0.5);
+  strut.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), v.clone().normalize());
+  s3Group.add(strut);
+});
+s3Group.visible = false;
+scene.add(s3Group);
+
+const morphShards = [];
+const mGeo = new THREE.TetrahedronGeometry(0.14, 0);
+for (let i = 0; i < 24; i++) {
+  const m = new THREE.Mesh(mGeo, i % 2 === 0 ? matBrushedGold : matEmeraldCrystal);
+  const a1 = hash(i * 5.3) * Math.PI * 2;
+  const a2 = (hash(i * 9.7) - 0.5) * Math.PI;
+  const r = 1.6 + hash(i * 13.1) * 1.9;
+  m.userData = {
+    burst: new THREE.Vector3(Math.cos(a1) * Math.cos(a2) * r, Math.sin(a2) * r, Math.sin(a1) * Math.cos(a2) * r),
+    target: new THREE.Vector3(...nodeCoords[i % nodeCoords.length]),
+    spin: new THREE.Vector3(hash(i * 3.1) * 8, hash(i * 7.7) * 8, hash(i * 11.3) * 8),
+  };
+  m.visible = false; scene.add(m); morphShards.push(m);
+}
+
+const shockMat1 = new THREE.MeshBasicMaterial({ color: 0x7DF5DC, transparent: true, opacity: 0, side: THREE.DoubleSide });
+const shockRing1 = new THREE.Mesh(new THREE.RingGeometry(0.88, 1.02, 72), shockMat1);
+shockRing1.position.set(0, STAGE_Y, 0.3);
+const shockMat2 = new THREE.MeshBasicMaterial({ color: 0xFFD06A, transparent: true, opacity: 0, side: THREE.DoubleSide });
+const shockRing2 = new THREE.Mesh(new THREE.RingGeometry(0.92, 1.00, 72), shockMat2);
+shockRing2.rotation.x = Math.PI * 0.42; shockRing2.position.set(0, STAGE_Y, 0.3);
+scene.add(shockRing1, shockRing2);
+
+const shards = [];
+const shardGeo = new THREE.OctahedronGeometry(0.055, 0);
+for (let i = 0; i < 48; i++) {
+  const m = new THREE.Mesh(shardGeo, i % 3 === 0 ? matEmeraldCrystal : matBrushedGold);
+  m.userData = {
+    ang: hash(i * 3.7) * Math.PI * 2, rad: 1.5 + hash(i * 9.1) * 2.6,
+    y: STAGE_Y + (hash(i * 17.3) - 0.5) * 3.4, z: (hash(i * 23.7) - 0.5) * 4.0 - 0.8,
+    spd: 0.45 + hash(i * 5.3) * 1.1, phase: hash(i * 11.7) * 6.28,
+  };
+  scene.add(m); shards.push(m);
+}
+
+const air1 = document.getElementById("air1");
+const air2 = document.getElementById("air2");
+const air3 = document.getElementById("air3");
+const gl = renderer.getContext();
+const syncPixel = new Uint8Array(4);
+const ready = (async () => { if (document.fonts && document.fonts.ready) await document.fonts.ready; })();
+
+function frame(t) {
+  const pCam1 = easeInOutCubic(inv(t, 0.55, 0.84));
+  const pCam2 = easeInOutCubic(inv(t, 1.24, 1.56));
+  camera.position.set(
+    Math.sin(t * 1.4) * 0.32 + (pCam1 - pCam2) * 0.58,
+    0.35 + Math.sin(t * 0.9) * 0.06,
+    10.6 - 0.9 * easeOutExpo(inv(t, 0.0, 0.55)) - 0.55 * pCam1 + 0.45 * pCam2 - 0.38 * inv(t, 1.5, 2.35)
+  );
+  camera.lookAt(0, 0.55, 0);
+  rimGold.position.set(Math.cos(t * 2.2) * 5.2, STAGE_Y + 0.6 + Math.sin(t * 1.7) * 0.7, 2.2 + Math.sin(t * 2.2) * 2.4);
+  rimCyan.position.set(-Math.cos(t * 1.9) * 5.0, STAGE_Y + 1.2, -1.5 + Math.cos(t * 1.6) * 2.0);
+  plinthGlowRing.material.color.setHex(t >= 1.26 ? 0x38E8C0 : (t >= 0.58 ? 0xFFBB33 : 0xF5C453));
+
+  const burstBump = Math.sin(clamp(inv(t, 1.25, 1.66)) * Math.PI);
+  for (let i = 0; i < shards.length; i++) {
+    const s = shards[i], u = s.userData;
+    const a = u.ang + t * u.spd;
+    const r = u.rad + burstBump * 1.5;
+    s.position.set(Math.cos(a) * r, u.y + Math.sin(t * 2 + u.phase) * 0.18, u.z + Math.sin(a) * 0.8);
+    s.rotation.set(t * 1.8 + u.phase, t * 2.3, 0);
+  }
+
+  const p1In = easeOutBack(inv(t, 0.00, 0.36));
+  const p1Out = easeInOutCubic(inv(t, 0.56, 0.76));
+  if (t < 0.78) {
+    s1Group.visible = true;
+    s1Group.scale.setScalar(Math.max(0.001, (0.28 + 0.50 * p1In) * (1 - 0.65 * p1Out)));
+    s1Group.position.set(-p1Out * 4.2, STAGE_Y - 0.04 - (1 - p1In) * 0.9, (1 - p1In) * 3.2 - p1Out * 4.5);
+    s1Group.rotation.set(0.16 * (1 - p1In), t * 1.6 + p1Out * 2.2, -0.14 * p1Out);
+    s1Ring.rotation.z = t * 1.8;
+  } else s1Group.visible = false;
+
+  if (t >= 0.56 && t < 1.33) {
+    s2Group.visible = true;
+    const pQIn = easeOutBack(inv(t, 0.58, 0.90));
+    const pQBurst = easeOutExpo(inv(t, 1.22, 1.32));
+    s2Group.scale.setScalar(Math.max(0.001, (0.28 + 0.48 * pQIn) * (1 + 0.65 * pQBurst) * (1 - pQBurst * 0.96)));
+    s2Group.position.set((1 - pQIn) * 2.5, STAGE_Y + 0.02 + Math.sin((t - 0.6) * 5) * 0.06, (1 - pQIn) * -3.2 + pQBurst * 2.8);
+    s2Group.rotation.set(Math.sin(t * 3.2) * 0.14, (1 - pQIn) * -1.8 + Math.sin((t - 0.8) * 3.6) * 0.42 + pQBurst * 3.0, 0);
+    qOrbit1.rotation.z = t * 2.8; qOrbit2.rotation.y = -t * 3.2;
+  } else s2Group.visible = false;
+
+  if (t >= 1.22 && t <= 1.64) {
+    const mp = inv(t, 1.22, 1.64);
+    const outArc = Math.sin(mp * Math.PI);
+    const toTarget = easeInOutCubic(inv(t, 1.34, 1.60));
+    for (let i = 0; i < morphShards.length; i++) {
+      const m = morphShards[i], u = m.userData;
+      m.visible = true;
+      m.position.set(
+        u.burst.x * outArc * (1 - toTarget) + u.target.x * 0.72 * toTarget,
+        STAGE_Y + u.burst.y * outArc * (1 - toTarget) + u.target.y * 0.72 * toTarget,
+        u.burst.z * outArc * (1 - toTarget) + u.target.z * 0.72 * toTarget
+      );
+      m.rotation.set(u.spin.x * mp, u.spin.y * mp, u.spin.z * mp);
+      m.scale.setScalar(Math.max(0.01, Math.sin(mp * Math.PI) * 1.15));
+    }
+  } else {
+    for (let i = 0; i < morphShards.length; i++) morphShards[i].visible = false;
+  }
+
+  if (t >= 1.25) {
+    s3Group.visible = true;
+    const pHIn = easeOutBack(inv(t, 1.28, 1.62));
+    s3Group.scale.setScalar(Math.max(0.001, 0.20 + 0.58 * pHIn));
+    s3Group.position.set(0, STAGE_Y + 0.02 + Math.sin(t * 2.4) * 0.05, (1 - pHIn) * -3.8);
+    s3Group.rotation.set(0.18 + Math.sin(t * 1.4) * 0.10, (t - 1.26) * 1.35 + (1 - pHIn) * -2.2, 0);
+    coreMesh.rotation.y = -t * 2.0;
+    const sw = inv(t, 1.25, 1.66);
+    shockRing1.scale.setScalar(0.35 + easeOutExpo(sw) * 2.8); shockMat1.opacity = (1 - sw) * 0.85;
+    shockRing2.scale.setScalar(0.30 + easeOutExpo(sw) * 3.3); shockMat2.opacity = (1 - sw) * 0.65;
+  } else {
+    s3Group.visible = false; shockMat1.opacity = 0; shockMat2.opacity = 0;
+  }
+
+  air1.style.opacity = clamp(easeOutExpo(inv(t, 0.04, 0.26)) * (1 - inv(t, 0.54, 0.66))).toFixed(3);
+  air2.style.opacity = clamp(easeOutExpo(inv(t, 0.62, 0.84)) * (1 - inv(t, 1.20, 1.29))).toFixed(3);
+  air3.style.opacity = clamp(easeOutExpo(inv(t, 1.30, 1.54)) * clamp((2.35 - t) / 0.14)).toFixed(3);
+
+  renderer.render(scene, camera);
+  gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, syncPixel);
+}
+window.film = { ready, frame };
+</script>
+</body>
+</html>

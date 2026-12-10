@@ -3,6 +3,7 @@
   "private": true,
   "description": "Local workspace tools",
   "dependencies": {
-    "openfilm": "latest"
+    "openfilm": "latest",
+    "three": "latest"
   }
 }

@@ -183,6 +183,7 @@ MANUAL_AI_TEXT_DECL_RE = re.compile(
 )
 
 DOUYIN_SELF_SLOGAN_TAGS = {"辰奕", "用ai重构经营", "让企业持续增长"}
+REQUIRED_FIXED_TAG = "CAIO"
 
 STYLE_ASL_THRESHOLDS = {
     "master": 7.5,  # G0 跨境AI十亿增长局 (S01 商业旗舰纪实)
@@ -1456,7 +1457,7 @@ def cmd_build_bgm_bed(args: argparse.Namespace) -> int:
     voice_slices: list[tuple[float, Path, float, float]] = []
 
     vt_sec = re.search(
-        r'<section[^>]*id=["\']voice-track["\'][^>]*>(.*?)</section>',
+        r'<section[^>]*id=["\'](?:voice-track|voice)["\'][^>]*>(.*?)</section>',
         html_txt,
         flags=re.IGNORECASE | re.DOTALL,
     )
@@ -1613,7 +1614,10 @@ def cmd_build_bgm_bed(args: argparse.Namespace) -> int:
             fc = f"[0:a]{','.join(bgm_chain)}[outa]"
 
         drops_tag = ",".join(f"{a}-{b}" for a, b in drops) if drops else "none"
-        meta_comment = f"svp_bgm_bed:ducked;drops={drops_tag};precomp={int(pre_compress)}"
+        bgm_src_sha = _file_sha256(bgm_path) or ""
+        meta_comment = f"svp_bgm_bed:ducked;drops={drops_tag};precomp={int(pre_compress)}" + (
+            f";src_sha256={bgm_src_sha}" if bgm_src_sha else ""
+        )
         cmd = [
             "ffmpeg",
             "-y",
@@ -2979,55 +2983,94 @@ def inspect_behind_person_scene(scene_path: Path) -> dict[str, Any]:
     body_m = re.search(r"<body\b[^>]*>([\s\S]*?)</body>", txt, flags=re.IGNORECASE)
     body_html = body_m.group(1) if body_m else txt
     body_no_noise = re.sub(r"<(script|style|svg)\b[\s\S]*?</\1>", "", body_html, flags=re.IGNORECASE)
-    pill_cls_re = re.compile(r"\b(?:pill|top-pill|top-tag|cap|eyebrow|badge)\b", flags=re.IGNORECASE)
+    pill_cls_re = re.compile(r"\b(?:pill|top-pill|top-tag|cap|eyebrow|kicker|badge|meta|sub-label)\b", flags=re.IGNORECASE)
 
-    for m in re.finditer(
-        r"<(div|h[1-6]|p)\b([^>]*)>([\s\S]*?)</\1>",
-        body_no_noise,
-        flags=re.IGNORECASE,
-    ):
-        attrs, inner = m.group(2), m.group(3)
-        css = resolve_css(attrs)
-        top_val = parse_css_px(css, "top")
-        fs_val = parse_css_px(css, "font-size")
-        cls_m = re.search(r'\bclass=["\']([^"\']+)["\']', attrs, flags=re.IGNORECASE)
-        cls_str = cls_m.group(1) if cls_m else ""
-        if top_val is None and fs_val is None:
-            continue
-        if (top_val is not None and top_val < 230.0) and (fs_val is None or fs_val <= 38.0):
-            continue
-        if pill_cls_re.search(cls_str) and (fs_val is None or fs_val <= 38.0):
-            continue
+    class _BehindHTMLParser(HTMLParser):
+        def __init__(self) -> None:
+            super().__init__(convert_charrefs=True)
+            self.stack: list[dict[str, Any]] = []
+            self.hidden_beat_buckets: set[int] = set()
+            self.collected: list[tuple[float, str, float]] = []
 
-        sub_divs = re.findall(r"<(div|span|p)\b([^>]*)>([\s\S]*?)</\1>", inner, flags=re.IGNORECASE)
-        lines: list[tuple[float, str]] = []
-        base_top = top_val if top_val is not None else 450.0
-        if sub_divs:
-            cur_y = base_top
-            for _, s_attrs, s_inner in sub_divs:
-                s_clean = strip_html(s_inner)
-                if not s_clean:
-                    continue
-                s_css = resolve_css(s_attrs)
-                s_fs = parse_css_px(s_css, "font-size", fs_val or 64.0) or 64.0
-                lines.append((cur_y + s_fs * 0.85, s_clean))
-                cur_y += s_fs * 1.15
-        else:
-            clean = strip_html(inner)
-            if clean:
-                eff_fs = fs_val or 48.0
-                lines.append((base_top + eff_fs * 0.85, clean))
+        def handle_starttag(self, tag: str, attrs_list: list[tuple[str, str | None]]) -> None:
+            ad = {k.lower(): (v or "") for k, v in attrs_list}
+            cls_str = ad.get("class", "")
+            style_str = ad.get("style", "")
+            parts = [cls_css[c] for c in cls_str.split() if c in cls_css]
+            if style_str:
+                parts.append(style_str)
+            css = ";".join(parts)
+            top_v = parse_css_px(css, "top")
+            fs_v = parse_css_px(css, "font-size")
+            parent = self.stack[-1] if self.stack else None
+            eff_top = top_v if top_v is not None else (parent["cur_y"] if parent else None)
+            eff_fs = fs_v if fs_v is not None else (parent["fs"] if parent else None)
+            own_hidden = bool(re.search(r"opacity\s*:\s*0(?:\.0+)?\b", style_str, flags=re.I))
+            is_hidden = own_hidden or (parent["hidden"] if parent else False)
+            root_top = top_v if (own_hidden and top_v is not None) else (parent["hidden_root_top"] if parent else None)
+            if own_hidden and root_top is None and eff_top is not None:
+                root_top = eff_top
+            self.stack.append(
+                {
+                    "tag": tag.lower(),
+                    "cls": cls_str,
+                    "top": eff_top,
+                    "cur_y": eff_top if eff_top is not None else 450.0,
+                    "fs": eff_fs,
+                    "hidden": is_hidden,
+                    "hidden_root_top": root_top,
+                    "own_hidden": own_hidden,
+                    "emitted": False,
+                    "buf": [],
+                }
+            )
 
-        for line_y, line_txt in lines:
-            if any(x["text"] == line_txt for x in info["html_texts"]):
-                continue
-            char_len = len(re.sub(r"\s+", "", line_txt))
-            item = {"y": round(line_y, 1), "text": line_txt[:40], "chars": char_len}
-            info["html_texts"].append(item)
-            if line_y > 540.0:
-                info["too_low_texts"].append(item)
-            if char_len > 6:
-                info["long_texts"].append(item)
+        def handle_data(self, data: str) -> None:
+            if self.stack and data.strip():
+                self.stack[-1]["buf"].append(data.strip())
+
+        def handle_endtag(self, tag: str) -> None:
+            if not self.stack:
+                return
+            node = self.stack.pop()
+            parent = self.stack[-1] if self.stack else None
+            text = re.sub(r"\s+", " ", " ".join(node["buf"])).strip()
+            if text and (node["top"] is not None or node["fs"] is not None):
+                fs_val = node["fs"] or 48.0
+                y_top = node["top"] if node["top"] is not None else 450.0
+                is_small_kicker = (y_top < 230.0 and fs_val <= 38.0) or (
+                    pill_cls_re.search(node["cls"]) and fs_val <= 38.0
+                )
+                if not is_small_kicker:
+                    if node["hidden"] and node["hidden_root_top"] is not None:
+                        bucket = int(round(node["hidden_root_top"] / 20.0))
+                        if bucket not in self.hidden_beat_buckets:
+                            self.collected.append((y_top + fs_val * 0.85, text, fs_val))
+                            for anc in reversed(self.stack):
+                                if anc["own_hidden"]:
+                                    anc["emitted"] = True
+                                    break
+                            if node["own_hidden"]:
+                                node["emitted"] = True
+                    else:
+                        self.collected.append((y_top + fs_val * 0.85, text, fs_val))
+                if parent is not None:
+                    parent["cur_y"] = max(parent["cur_y"], y_top + fs_val * 1.15)
+            if node["own_hidden"] and node["emitted"] and node["hidden_root_top"] is not None:
+                self.hidden_beat_buckets.add(int(round(node["hidden_root_top"] / 20.0)))
+
+    parser_bh = _BehindHTMLParser()
+    parser_bh.feed(body_no_noise)
+    for line_y, line_txt, _ in parser_bh.collected:
+        if any(x["text"] == line_txt for x in info["html_texts"]):
+            continue
+        char_len = len(re.sub(r"\s+", "", line_txt))
+        item = {"y": round(line_y, 1), "text": line_txt[:40], "chars": char_len}
+        info["html_texts"].append(item)
+        if line_y > 540.0:
+            info["too_low_texts"].append(item)
+        if char_len > 6:
+            info["long_texts"].append(item)
 
     all_behind = [x for x in info["svg_texts"] if x["y"] >= 240.0] + info["html_texts"]
     info["has_behind_text"] = len(all_behind) > 0
@@ -4706,6 +4749,77 @@ def audit_film_dir(
                             f"speaker-pip 起止脱节早退/晚出：`{pc['id']}` [{pc['at']:.3f}s, {pc_end_chk:.3f}s) 与底层宿主场景边界(起点候选 {[round(v,2) for v in valid_starts]}, 终点候选 {[round(v,2) for v in valid_ends]}) 偏差 Δstart={ds_min:.3f}s / Δend={de_min:.3f}s (> 0.030s)！挂件必须与宿主页面 100% 同帧进退(连续白板页建议一条连续 `<video>` 贯通，切出点填 `host_end - 0.001`)"
                         )
 
+        # 3c. Module 2 Real-Speaker Portrait Avatar Hard Gate (per-slot):
+        # When input footage has an on-camera speaker, full-screen illustration / 2.5D theater / whiteboard iframes
+        # MUST NOT hide the real speaker for > 3.5s (exempting v4 0..3.5s cinema cold open & outro scenes).
+        run_declares_speaker = False
+        for anc in (film_dir.parent, film_dir.parent.parent, film_dir.parent.parent.parent):
+            for probe_j in (anc / "run.json", anc / "master-assets" / "manifest.json"):
+                if probe_j.is_file():
+                    try:
+                        pj = json.loads(probe_j.read_text(encoding="utf-8"))
+                        if isinstance(pj, dict) and pj.get("speaker_present") is True:
+                            run_declares_speaker = True
+                            break
+                    except Exception:
+                        pass
+            if run_declares_speaker:
+                break
+        if all_speaker_clips or run_declares_speaker:
+            spk_intervals: list[tuple[float, float]] = []
+            for sc_v in all_speaker_clips:
+                sc_s = sc_v["at"]
+                sc_e = sc_v["end"] if sc_v["end"] is not None else min(duration, sc_s + (sc_v["dur"] or 3.0))
+                if sc_e > sc_s:
+                    spk_intervals.append((sc_s, sc_e))
+            spk_intervals.sort()
+            merged_spk: list[tuple[float, float]] = []
+            for s0, e0 in spk_intervals:
+                if merged_spk and s0 <= merged_spk[-1][1] + 0.05:
+                    merged_spk[-1] = (merged_spk[-1][0], max(merged_spk[-1][1], e0))
+                else:
+                    merged_spk.append((s0, e0))
+
+            def _max_uncovered_span(a0: float, a1: float) -> float:
+                segs = [(a0, a1)]
+                for ms, me in merged_spk:
+                    nxt: list[tuple[float, float]] = []
+                    for u0, u1 in segs:
+                        if me <= u0 or ms >= u1:
+                            nxt.append((u0, u1))
+                        else:
+                            if ms > u0:
+                                nxt.append((u0, ms))
+                            if me < u1:
+                                nxt.append((me, u1))
+                    segs = nxt
+                return max((u1 - u0 for u0, u1 in segs), default=0.0)
+
+            stage_iframes = [
+                c
+                for c in (main_clips if main_clips else aux_visual_clips)
+                if c["tag"] == "iframe"
+                and not re.search(
+                    r"(?:outro|ending|subtitles|backdrop|vignette|front-fx|clash-front|halation|overlay)",
+                    Path(c["base_src"]).name,
+                    re.I,
+                )
+            ]
+            uncovered_hits: list[str] = []
+            for ic in stage_iframes:
+                ic_s = ic["at"]
+                ic_e = ic["end"] if ic["end"] is not None else min(duration, ic_s + (ic["dur"] or 4.0))
+                eff_s = max(ic_s, 3.5) if style_slot == "v4" else ic_s
+                if ic_e <= eff_s:
+                    continue
+                gap = _max_uncovered_span(eff_s, ic_e)
+                if gap > 3.5:
+                    uncovered_hits.append(f"{Path(ic['base_src']).name}[{ic_s:.1f}..{ic_e:.1f}s](无真人{gap:.1f}s)")
+            if uncovered_hits:
+                hard_failures.append(
+                    f"真人出镜头像缺失违规(Module 2 铁律)：输入含真人口播，但全屏插画/剧场/图解分镜连续隐藏真人超 3.5s({', '.join(uncovered_hits[:4])})！必须同步挂载居中实时口播实拍头像(`#speaker-pip`)"
+                )
+
         # 4. Speaker-PiP framing checks
         pip_heights: set[int] = set()
         pip_reports: list[dict[str, Any]] = []
@@ -4774,7 +4888,13 @@ def audit_film_dir(
                 pip_issues.append(f"纵向底部裁切过重(v2={v2:.1%} < 72%)，严重截断嘴巴/下巴")
             if v1 > 0.22:
                 pip_issues.append(f"纵向顶部裁切过重(v1={v1:.1%} > 22%)，削发顶风险")
-            if vis_h < 320.0 and not (style_slot == "v2" and vis_w <= 260.0):
+            is_circular_avatar = (
+                150.0 <= vis_w <= 280.0
+                and 150.0 <= vis_h <= 280.0
+                and abs(vis_w - vis_h) <= 16.0
+                and bool(re.search(r"border-radius\s*:\s*50%|clip-path\s*:\s*circle", merged_pip_css, re.I))
+            )
+            if vis_h < 320.0 and not (is_circular_avatar or (style_slot == "v2" and vis_w <= 260.0)):
                 pip_issues.append(f"可见窗口净高过矮({vis_h:.0f}px < 320px)")
 
             for mc in main_clips:
@@ -4820,29 +4940,46 @@ def audit_film_dir(
         if len(pip_heights) >= 3:
             warnings.append(f"PiP 可见窗口出现 {len(pip_heights)} 种不同高度 ({sorted(pip_heights)}px)")
 
-        # 4b. Cutout optical homologous bed, shoulder width & behind-person occlusion checks
-        # Also catch any main-stage <video> carrying --of-cutout: 1 directly!
-        extra_main_cutouts = [
+        # 4b. Cutout ghost-free backdrop (Module 3), shoulder width & behind-person occlusion checks
+        # Catch ANY <video> carrying --of-cutout: 1 across cutout_clips, main_clips, and aux_visual_clips!
+        extra_cutouts = [
             mc
-            for mc in main_clips
-            if mc["tag"] == "video" and re.search(r"--of-cutout\s*:\s*1\b", merged_clip_css(mc))
+            for mc in (main_clips + aux_visual_clips)
+            if mc["tag"] == "video"
+            and mc not in cutout_clips
+            and re.search(r"--of-cutout\s*:\s*1\b", merged_clip_css(mc))
         ]
-        all_cutout_vids = cutout_clips + extra_main_cutouts
+        all_cutout_vids = cutout_clips + extra_cutouts
+        all_bg_candidates = main_clips + aux_visual_clips
         cutout_reports: list[dict[str, Any]] = []
         cutout_meta: list[dict[str, Any]] = []
         for cc in all_cutout_vids:
             merged_css = merged_clip_css(cc)
             top_px = parse_css_px(merged_css, "top", 0.0)
+            left_px_cc = parse_css_px(merged_css, "left", 0.0)
             width_px = parse_css_px(merged_css, "width", 1080.0)
             height_px = parse_css_px(merged_css, "height", 1920.0)
-            ty_m = re.search(r"translateY\(\s*(-?\d+(?:\.\d+)?)px\s*\)", merged_css, flags=re.IGNORECASE)
+            ty_m = re.search(r"translateY\(\s*(-?(?:\d+\.?\d*|\.\d+))px\s*\)", merged_css, flags=re.IGNORECASE)
+            tx_m = re.search(r"translateX\(\s*(-?(?:\d+\.?\d*|\.\d+))px\s*\)", merged_css, flags=re.IGNORECASE)
             translate_y = float(ty_m.group(1)) if ty_m else 0.0
+            translate_x = float(tx_m.group(1)) if tx_m else 0.0
+            cc_sc_m = re.search(r"(?:^|[;\s{])(?:transform\s*:[^;]*?)?scale\(\s*((?:\d+\.?\d*|\.\d+))\s*\)", merged_css, re.I)
+            cc_scale = float(cc_sc_m.group(1)) if cc_sc_m else 1.0
+            cc_op_m = re.search(r"object-position\s*:\s*([^;]+)", merged_css, re.I)
+            cc_obj_pos = re.sub(r"\s+", " ", cc_op_m.group(1).strip().lower()) if cc_op_m else ""
+            is_repositioned = (
+                (top_px is not None and top_px >= 120.0)
+                or abs(translate_y) >= 80.0
+                or abs(translate_x) >= 40.0
+                or (height_px is not None and height_px < 1760.0)
+            )
             is_unlowered = (
                 (top_px is not None and top_px < 120.0)
                 and (height_px is not None and height_px >= 1600.0)
                 and translate_y < 240.0
             )
             cc_end = cc["end"] if cc["end"] is not None else min(duration, cc["at"] + 3.0)
+            cc_bn = Path(cc["base_src"]).name.lower()
             cutout_sticker_points.append(round((cc["at"] + cc_end) / 2.0, 2))
             cutout_meta.append(
                 {
@@ -4860,19 +4997,48 @@ def audit_film_dir(
                     f"前景抠像断肩缺陷：`{cc['id']}` (at={cc['at']:.2f}s) 容器宽度仅 {width_px:.0f}px(< 1080px 标准)，导致人物双肩在半空被硬生生斩断"
                 )
 
-            # Check whether overlapping main-stage has an optical <video> bed behind cutout
-            has_video_bed_behind = False
-            for mc in main_clips:
+            # Check behind-person scene occlusion AND Demo A double-head ghosting violation!
+            for mc in all_bg_candidates:
                 if mc is cc:
                     continue
                 mc_end = mc["end"] if mc["end"] is not None else duration
                 if mc["at"] < cc_end - 0.05 and mc_end > cc["at"] + 0.05:
                     if mc["tag"] == "video":
-                        has_video_bed_behind = True
+                        mc_bn = Path(mc["base_src"]).name.lower()
+                        mc_css = merged_clip_css(mc)
+                        mc_left = parse_css_px(mc_css, "left", 0.0)
+                        mc_top = parse_css_px(mc_css, "top", 0.0)
+                        mc_op_m = re.search(r"object-position\s*:\s*([^;]+)", mc_css, re.I)
+                        mc_obj_pos = re.sub(r"\s+", " ", mc_op_m.group(1).strip().lower()) if mc_op_m else ""
+                        bm = re.search(r"blur\(\s*((?:\d+\.?\d*|\.\d+))px\s*\)", mc_css, re.I)
+                        brm = re.search(r"brightness\(\s*((?:\d+\.?\d*|\.\d+))(%?)\s*\)", mc_css, re.I)
+                        scm = re.search(r"scale\(\s*((?:\d+\.?\d*|\.\d+))\s*\)", mc_css, re.I)
+                        blur_px = float(bm.group(1)) if bm else 0.0
+                        bright_v = (
+                            float(brm.group(1)) / 100.0 if (brm and brm.group(2) == "%") else (float(brm.group(1)) if brm else 1.0)
+                        )
+                        scale_v = float(scm.group(1)) if scm else 1.0
+                        is_geom_divergent = (
+                            is_repositioned
+                            or abs((top_px or 0.0) - (mc_top or 0.0)) >= 40.0
+                            or abs((left_px_cc or 0.0) - (mc_left or 0.0)) >= 40.0
+                            or abs(cc_scale - scale_v) >= 0.02
+                            or (cc_obj_pos != mc_obj_pos and bool(cc_obj_pos or mc_obj_pos))
+                        )
+                        # Module 3 hard gate: shifted/scaled cutout speaker MUST NOT sit over lightly blurred same-source speaker video!
+                        if (
+                            is_geom_divergent
+                            and mc_bn == cc_bn
+                            and not re.search(r"--of-cutout\s*:\s*1\b", mc_css)
+                        ):
+                            if not (blur_px >= 36.0 and bright_v <= 0.26 and scale_v >= 1.28):
+                                hard_failures.append(
+                                    f"背景双头重影违规(Demo A 铁律)：前景抠像 `{cc['id']}` (top={top_px or 0:.0f}px, scale={cc_scale:.2f}) 与底层错位/缩放不一致，"
+                                    f"底层 `{mc['id']}` 仍叠放同源人物视频 `{mc_bn}` (blur={blur_px:.0f}px, brightness={bright_v:.2f}, scale={scale_v:.2f})，"
+                                    "必然出现双头鬼影！请替换为干净纹理演播室底板或 Flow 无人物空镜（或强制 blur>=36px + brightness<=0.26 + scale>=1.28）"
+                                )
                     elif mc["tag"] == "iframe":
                         scene_info = inspect_behind_person_scene(film_dir / mc["base_src"])
-                        if scene_info["has_video_tag"]:
-                            has_video_bed_behind = True
                         reasons: list[str] = []
                         if scene_info["has_behind_text"]:
                             if is_unlowered:
@@ -4896,10 +5062,6 @@ def audit_film_dir(
                             hard_failures.append(
                                 f"前景抠像 `{cc['id']}` (at={cc['at']:.2f}s) 与人后场景 `{scene_info['scene']}` 违反防遮挡硬规：{'；'.join(reasons)}"
                             )
-            if not has_video_bed_behind:
-                hard_failures.append(
-                    f"裸抠像绿边光晕缺陷：`{cc['id']}` (at={cc['at']:.2f}s) 开启 `--of-cutout: 1` 但底层 main-stage 未垫同源虚化 `<video>` 光学背景(仅纯 CSS 渐变/空底)，必然产生发丝溢绿与纸片贴图感"
-                )
         if cutout_reports:
             details["cutout_layer_checks"] = cutout_reports
 
@@ -6703,10 +6865,17 @@ def audit_publish_json(
                     hard_failures.append(
                         f"publish.json [douyin] 话题严禁用无搜索量自造词占槽位({', '.join(coined_dy)})，5个槽位须100%留给抖音指数高搜词"
                     )
+        has_caio_tag = any(t.strip().upper() == REQUIRED_FIXED_TAG for t in topic_list)
+        if is_v2026_schema and not has_caio_tag:
+            hard_failures.append(
+                f"publish.json [{plat}] 缺少全矩阵唯一固定标签 `#{REQUIRED_FIXED_TAG}`（三平台均须固定占 1 席 `#{REQUIRED_FIXED_TAG}`，其余席位动态分配强相关热点词与内容匹配高搜词）"
+            )
+
         checked[plat] = {
             "title_len": len(title),
             "desc_len": len(desc),
             "topic_count": len(topic_list),
+            "has_caio_tag": has_caio_tag,
             "combined_len": combined_len,
             "has_native_declaration": bool(native_decl),
             "has_pinned_comment": bool(pinned_comment),
@@ -8237,7 +8406,306 @@ def cmd_audit_render(args: argparse.Namespace) -> int:
     return 0
 
 
-def extract_slot_fingerprint(slot_name: str, slot_dir: Path) -> dict[str, Any]:
+VOICE_INPUT_RE = re.compile(
+    r"^(?:voice|vocals|master[-_]?voice|clip[-_]?\d+.*voice)(?:[-_](?:treated|clean|master))?\.(?:m4a|wav|mp3|aac|flac)$",
+    re.I,
+)
+NON_INPUT_IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".avif", ".bmp"}
+NON_INPUT_VIDEO_EXTS = {".mp4", ".mov", ".webm", ".mkv", ".ogv"}
+NON_INPUT_AUDIO_EXTS = {".mp3", ".wav", ".m4a", ".ogg", ".flac", ".aac"}
+NON_INPUT_MEDIA_EXTS = NON_INPUT_IMAGE_EXTS | NON_INPUT_VIDEO_EXTS | NON_INPUT_AUDIO_EXTS
+BGM_NAME_HINT_RE = re.compile(
+    r"(?:^|[-_])(?:bgm|music|flowmusic|bed|soundtrack|score|theme)(?:[-_.]|$)",
+    re.I,
+)
+LIBRARY_HASH_NAME_RE = re.compile(
+    r"(?:-[0-9a-f]{6}\.[a-z0-9]{2,5}$|pixabay-\d+)",
+    re.I,
+)
+
+
+def _file_sha256(path: Path) -> str | None:
+    if not path.is_file():
+        return None
+    h = hashlib.sha256()
+    try:
+        with path.open("rb") as fh:
+            for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+                h.update(chunk)
+        return h.hexdigest()
+    except OSError:
+        return None
+
+
+def _resolve_workspace_path(raw: str, base_dir: Path | None = None) -> Path | None:
+    s = (raw or "").strip()
+    if not s:
+        return None
+    p = Path(s)
+    if p.is_absolute():
+        return p if p.exists() else None
+    svp_r = Path(os.environ.get("SVP_ROOT", Path(__file__).resolve().parents[4]))
+    for cand in ([base_dir / p] if base_dir else []) + [svp_r / p]:
+        if cand.exists():
+            return cand.resolve()
+    return None
+
+
+def _collect_shared_input_allowlist(run_dir: Path) -> dict[str, set[str]]:
+    """Build allowlist of SHA-256 hashes & canonical names for raw shared input sources ONLY.
+
+    Shared inputs permitted across the 5 matrix videos are strictly:
+    - Raw speaker clip / treated voice / user-supplied companion slides declared in `master-assets/manifest.json`
+    - Original dropped raw files in `raw/`
+    - Exact workspace static brand logo (`assets/brand/logo.png`)
+    All generated images/props, B-roll videos, BGM tracks, and Foley SFX are NON-INPUT and MUST be 100% unique.
+    """
+    allowed_shas: set[str] = set()
+    allowed_names: set[str] = set()
+
+    svp_r = Path(os.environ.get("SVP_ROOT", Path(__file__).resolve().parents[4]))
+    brand_logo = svp_r / "assets" / "brand" / "logo.png"
+    logo_sha = _file_sha256(brand_logo)
+    if logo_sha:
+        allowed_shas.add(logo_sha)
+
+    def _register_allowed(fp: Path | None) -> None:
+        if fp is None or not fp.is_file():
+            return
+        allowed_names.add(fp.name.lower())
+        sh = _file_sha256(fp)
+        if sh:
+            allowed_shas.add(sh)
+
+    # 1. Original raw/ drop-in files
+    raw_dir = run_dir / "raw"
+    if raw_dir.is_dir():
+        for rf in raw_dir.rglob("*"):
+            if rf.is_file() and rf.suffix.lower() in NON_INPUT_MEDIA_EXTS:
+                _register_allowed(rf)
+
+    # 2. Explicitly declared shared input files in master-assets/manifest.json
+    manifest_p = run_dir / "master-assets" / "manifest.json"
+    if manifest_p.is_file():
+        try:
+            mf = json.loads(manifest_p.read_text(encoding="utf-8"))
+        except Exception:
+            mf = {}
+        if isinstance(mf, dict):
+            sv = mf.get("source_video")
+            if isinstance(sv, str):
+                _register_allowed(_resolve_workspace_path(sv, run_dir))
+                allowed_names.add(Path(sv).name.lower())
+            for clip in mf.get("clips") or []:
+                if not isinstance(clip, dict):
+                    continue
+                for key in ("path", "vocals_treated_track", "clean_video", "source_video"):
+                    val = clip.get(key)
+                    if isinstance(val, str):
+                        _register_allowed(_resolve_workspace_path(val, run_dir))
+                        allowed_names.add(Path(val).name.lower())
+            for sup in mf.get("supplied_assets") or []:
+                if not isinstance(sup, dict):
+                    continue
+                for key in ("normalized_path", "path", "source_path"):
+                    val = sup.get(key)
+                    if isinstance(val, str):
+                        _register_allowed(_resolve_workspace_path(val, run_dir))
+                        allowed_names.add(Path(val).name.lower())
+                oname = sup.get("original_name")
+                if isinstance(oname, str) and oname.strip():
+                    allowed_names.add(Path(oname.strip()).name.lower())
+
+    return {"sha256": allowed_shas, "names": allowed_names}
+
+
+NON_INPUT_EXPLICIT_TYPES = {
+    "ai_video",
+    "flow_video",
+    "stock_video",
+    "broll",
+    "ai_image",
+    "flow_image",
+    "stock_image",
+    "news_image",
+    "prop",
+    "sticker",
+    "illustration",
+    "bgm",
+    "ai_bgm",
+    "flow_music",
+    "music",
+    "sfx",
+    "foley",
+    "sound_effect",
+}
+NON_INPUT_BROLL_NAME_RE = re.compile(r"(?:broll|flow|veo|stock|scene|prop|char|sticker|bgm|sfx)", re.I)
+
+
+def _is_declared_shared_input(
+    fpath: Path,
+    sha: str | None,
+    cred: dict[str, Any],
+    speaker_vids: set[str],
+    shared_allowlist: dict[str, set[str]],
+) -> bool:
+    """Return True ONLY if `fpath` is an explicitly allowed shared raw input (never exempt explicit non-input assets!)."""
+    bn = fpath.name
+    bn_low = bn.lower()
+    ext = fpath.suffix.lower()
+    ctype = str(cred.get("type") or "").strip().lower()
+    allowed_shas = shared_allowlist.get("sha256", set())
+    allowed_names = shared_allowlist.get("names", set())
+
+    # Never exempt assets explicitly registered as non-input (even if filename starts with 01- / clip-!)
+    if ctype in NON_INPUT_EXPLICIT_TYPES:
+        return False
+    if sha and sha in allowed_shas:
+        return True
+    if ctype in {"voice", "speaker_video", "input_source", "supplied_source"}:
+        return True
+    if VOICE_INPUT_RE.match(bn):
+        return True
+    if bn_low in allowed_names and ext in NON_INPUT_MEDIA_EXTS:
+        return True
+    if ext in NON_INPUT_VIDEO_EXTS:
+        if bn_low in speaker_vids and not NON_INPUT_BROLL_NAME_RE.search(bn):
+            return True
+        if not allowed_shas and SPEAKER_VID_NAME_RE.search(bn) and not NON_INPUT_BROLL_NAME_RE.search(bn):
+            return True
+    return False
+
+
+def _collect_slot_non_input_assets(
+    film_dir: Path,
+    speaker_vids: set[str],
+    shared_allowlist: dict[str, set[str]],
+) -> list[dict[str, Any]]:
+    """Inventory EVERY non-input media file (image/video/bgm/sfx) in film/assets/ or referenced by film.html & scenes."""
+    assets_dir = film_dir / "assets"
+    credits_by_name: dict[str, dict[str, Any]] = {}
+    credits_p = assets_dir / "credits.json"
+    if credits_p.is_file():
+        try:
+            raw_c = json.loads(credits_p.read_text(encoding="utf-8"))
+            c_items = raw_c if isinstance(raw_c, list) else (raw_c.get("items") if isinstance(raw_c, dict) else [])
+            for it in c_items or []:
+                if isinstance(it, dict) and it.get("file"):
+                    credits_by_name[Path(str(it["file"])).name.lower()] = it
+        except Exception:
+            pass
+
+    discovered: dict[Path, str] = {}
+
+    # 1. Direct scan of film/assets/
+    if assets_dir.is_dir():
+        for af in sorted(assets_dir.rglob("*")):
+            if af.is_file() and af.suffix.lower() in NON_INPUT_MEDIA_EXTS:
+                discovered[af.resolve()] = "film_assets"
+
+    # 2. Scan film.html & scenes/*.html (HTML src, CSS url(), and JS string literals like loadImg("../assets/..."))
+    media_lit_re = re.compile(
+        r"""(?:src\s*=\s*["']([^"'\n]+\.(?:png|jpg|jpeg|webp|gif|avif|bmp|mp4|mov|webm|mkv|ogv|mp3|wav|m4a|ogg|flac|aac))(?:#[^"'\n]*)?["']|url\(\s*["']?([^"')\n]+\.(?:png|jpg|jpeg|webp|gif|avif|bmp))["']?\s*\)|["']((?:\.\.?/)?assets/[^"'\n]+\.(?:png|jpg|jpeg|webp|gif|avif|bmp|mp4|mov|webm|mkv|ogv|mp3|wav|m4a|ogg|flac|aac))(?:#[^"'\n]*)?["'])""",
+        re.I,
+    )
+    html_files: list[Path] = []
+    if (film_dir / "film.html").is_file():
+        html_files.append(film_dir / "film.html")
+    if (film_dir / "scenes").is_dir():
+        html_files.extend(sorted((film_dir / "scenes").glob("*.html")))
+
+    for hf in html_files:
+        try:
+            txt = hf.read_text(encoding="utf-8", errors="replace")
+        except Exception:
+            continue
+        for m in media_lit_re.finditer(txt):
+            raw_ref = (m.group(1) or m.group(2) or m.group(3) or "").split("#", 1)[0].strip()
+            if not raw_ref or raw_ref.startswith(("http://", "https://", "data:")):
+                continue
+            cand = (hf.parent / raw_ref).resolve()
+            if not cand.is_file():
+                cand = (film_dir / raw_ref).resolve()
+            if cand.is_file() and cand.suffix.lower() in NON_INPUT_MEDIA_EXTS:
+                discovered.setdefault(cand, f"ref:{hf.name}")
+
+    out_records: list[dict[str, Any]] = []
+
+    for fpath in sorted(discovered.keys()):
+        bn = fpath.name
+        bn_low = bn.lower()
+        ext = fpath.suffix.lower()
+        cred = credits_by_name.get(bn_low) or {}
+        ctype = str(cred.get("type") or "").strip().lower()
+        eshot = str(cred.get("shot_id") or "").strip().lower()
+
+        # Always compute SHA-256 first so even renamed shared raw inputs are cleanly exempted
+        sha = _file_sha256(fpath)
+        if not sha:
+            continue
+
+        if _is_declared_shared_input(fpath, sha, cred, speaker_vids, shared_allowlist):
+            continue
+
+        # Classify non-input asset into exact 4 categories: image | video | bgm | sfx
+        audio_probe: dict[str, Any] | None = None
+        if ext in NON_INPUT_IMAGE_EXTS:
+            cat = "image"
+        elif ext in NON_INPUT_VIDEO_EXTS:
+            cat = "video"
+        else:
+            if (
+                ctype in {"bgm", "ai_bgm", "flow_music", "music"}
+                or eshot == "bgm"
+                or bool(BGM_NAME_HINT_RE.search(bn))
+            ):
+                cat = "bgm"
+            elif ctype in {"sfx", "foley", "sound_effect"} or eshot.startswith("sfx"):
+                cat = "sfx"
+            else:
+                adur = 0.0
+                try:
+                    audio_probe = ffprobe_json(fpath)
+                    adur = float(audio_probe.get("format", {}).get("duration", 0) or 0)
+                except Exception:
+                    pass
+                cat = "bgm" if adur >= 10.0 else "sfx"
+
+        origin_sha = str(cred.get("sha256") or "").strip().lower() or None
+        if not origin_sha and cred.get("material_origin"):
+            orig_p = _resolve_workspace_path(str(cred["material_origin"]))
+            if orig_p and orig_p.is_file():
+                origin_sha = _file_sha256(orig_p)
+        if not origin_sha and ext in NON_INPUT_AUDIO_EXTS and cat == "bgm":
+            try:
+                ap = audio_probe if audio_probe is not None else ffprobe_json(fpath)
+                tags = ap.get("format", {}).get("tags") or {}
+                cmt = str(tags.get("comment") or tags.get("COMMENT") or "")
+                m_sha = re.search(r"src_sha256=([0-9a-f]{64})", cmt, re.I)
+                if m_sha:
+                    origin_sha = m_sha.group(1).lower()
+            except Exception:
+                pass
+
+        out_records.append(
+            {
+                "file": bn,
+                "canonical_name": bn_low,
+                "category": cat,
+                "sha256": sha,
+                "origin_sha256": origin_sha,
+                "source_tag": discovered[fpath],
+            }
+        )
+
+    return out_records
+
+
+def extract_slot_fingerprint(
+    slot_name: str,
+    slot_dir: Path,
+    shared_allowlist: dict[str, set[str]] | None = None,
+) -> dict[str, Any]:
     film_dir = slot_dir / "film"
     film_html = film_dir / "film.html"
     sub_html = film_dir / "scenes" / "subtitles.html"
@@ -8268,9 +8736,25 @@ def extract_slot_fingerprint(slot_name: str, slot_dir: Path) -> dict[str, Any]:
         "asl_sec": None,
         "fullscreen_speaker_ratio": 0.0,
         "pip_ratio": 0.0,
+        "speaker_presence_ratio": 0.0,
+        "max_uncovered_iframe_sec": 0.0,
         "broll_dhashes": {},
+        "non_input_assets": [],
         "flow_ai_meta": _collect_slot_flow_and_ai_meta(film_dir),
     }
+
+    slot_credits_by_name: dict[str, dict[str, Any]] = {}
+    slot_cred_p = film_dir / "assets" / "credits.json"
+    if slot_cred_p.is_file():
+        try:
+            rc = json.loads(slot_cred_p.read_text(encoding="utf-8"))
+            ci = rc if isinstance(rc, list) else (rc.get("items") if isinstance(rc, dict) else [])
+            for it in ci or []:
+                if isinstance(it, dict) and it.get("file"):
+                    slot_credits_by_name[Path(str(it["file"])).name.lower()] = it
+        except Exception:
+            pass
+    eff_allowlist = shared_allowlist or {"sha256": set(), "names": set()}
 
     if sub_html.is_file():
         stxt = sub_html.read_text(encoding="utf-8", errors="replace")
@@ -8324,19 +8808,39 @@ def extract_slot_fingerprint(slot_name: str, slot_dir: Path) -> dict[str, Any]:
             bn = Path(vr).name.lower()
             vfreq[bn] = vfreq.get(bn, 0) + 1
         if vfreq:
-            speaker_vids.add(max(vfreq, key=vfreq.get))
+            dom_bn_fp = max(vfreq, key=vfreq.get)
+            if vfreq[dom_bn_fp] >= 2 or SPEAKER_VID_NAME_RE.search(dom_bn_fp):
+                speaker_vids.add(dom_bn_fp)
         for pc in pip_c:
             if pc["tag"] == "video":
                 speaker_vids.add(Path(pc["base_src"]).name.lower())
 
+        # Infer timeline duration from film.html when rendered MP4 is absent
+        if dur <= 0.0:
+            for c_any in main_c + pip_c:
+                c_end = c_any["end"] if c_any["end"] is not None else (c_any["at"] + (c_any["dur"] or 0.0))
+                dur = max(dur, c_end)
+            fp["duration_sec"] = round(dur, 2)
+
+        spk_intervals_fp: list[tuple[float, float]] = []
         if main_c and dur > 0:
             fp["asl_sec"] = round(dur / len(main_c), 2)
             fs_sec = 0.0
             for c in main_c:
-                if c["tag"] == "video" and (
-                    Path(c["base_src"]).name.lower() in speaker_vids
-                    or SPEAKER_VID_NAME_RE.search(Path(c["base_src"]).name)
-                ):
+                c_bn = Path(c["base_src"]).name.lower()
+                c_cred = slot_credits_by_name.get(c_bn) or {}
+                is_spk_c = (
+                    c["tag"] == "video"
+                    and str(c_cred.get("type") or "").strip().lower() not in NON_INPUT_EXPLICIT_TYPES
+                    and (
+                        c_bn in speaker_vids
+                        or (SPEAKER_VID_NAME_RE.search(c_bn) and not NON_INPUT_BROLL_NAME_RE.search(c_bn))
+                    )
+                )
+                if is_spk_c:
+                    c_e = c["end"] if c["end"] is not None else min(dur, c["at"] + (c["dur"] or 0.0))
+                    if c_e > c["at"]:
+                        spk_intervals_fp.append((c["at"], c_e))
                     m_css_s = ";".join([css_rules.get(cls, "") for cls in c.get("classes", [])] + [c.get("style", "")])
                     bw_s = parse_css_px(m_css_s, "width", 1080.0) or 1080.0
                     bh_s = parse_css_px(m_css_s, "height", 1920.0) or 1920.0
@@ -8353,9 +8857,9 @@ def extract_slot_fingerprint(slot_name: str, slot_dir: Path) -> dict[str, Any]:
             for mc in (main_c + aux_broll_c):
                 if mc["tag"] == "video":
                     bn = Path(mc["base_src"]).name.lower()
-                    if bn not in speaker_vids and not SPEAKER_VID_NAME_RE.search(bn):
-                        vf = film_dir / mc["base_src"]
-                        # Sample standardized file offset (0.5s) AND clip midpoint so trimmed clones always match
+                    vf = film_dir / mc["base_src"]
+                    vf_sha = _file_sha256(vf)
+                    if not _is_declared_shared_input(vf, vf_sha, slot_credits_by_name.get(bn) or {}, speaker_vids, eff_allowlist):
                         hashes: list[str] = []
                         for st_cand in (0.5, (mc["t_in"] or 0.0) + (mc["dur"] or 2.0) * 0.5):
                             dh = compute_visual_dhash(vf, sample_t=st_cand)
@@ -8368,6 +8872,9 @@ def extract_slot_fingerprint(slot_name: str, slot_dir: Path) -> dict[str, Any]:
             pip_sec = sum((c["dur"] or 0.0) for c in pip_c)
             fp["pip_ratio"] = round(min(1.0, pip_sec / dur), 3)
             for pc in pip_c:
+                pc_e = pc["end"] if pc["end"] is not None else min(dur, pc["at"] + (pc["dur"] or 0.0))
+                if pc_e > pc["at"]:
+                    spk_intervals_fp.append((pc["at"], pc_e))
                 m_css = ";".join([css_rules.get(cls, "") for cls in pc.get("classes", [])] + [pc.get("style", "")])
                 bl = parse_css_px(m_css, "left", 0.0) or 0.0
                 bt = parse_css_px(m_css, "top", 0.0) or 0.0
@@ -8377,6 +8884,58 @@ def extract_slot_fingerprint(slot_name: str, slot_dir: Path) -> dict[str, Any]:
                 vbox = [round(bl + il), round(bt + it), round(bw - il - ir), round(bh - it - ib)]
                 if vbox not in fp["pip_boxes"]:
                     fp["pip_boxes"].append(vbox)
+
+        # Track total real-speaker on-screen presence (including cutout foreground & avatar tracks)
+        extra_spk_sec = 0.0
+        for ax_s in re.finditer(r'<section[^>]*id=["\']([^"\']+)["\'][^>]*>(.*?)</section>', htxt, re.I | re.S):
+            sid_low = ax_s.group(1).lower()
+            if sid_low in {"main-stage", "speaker-pip"}:
+                continue
+            if any(k in sid_low for k in ("speaker", "cutout", "avatar")):
+                for sc_clip in parse_clips_in_section(ax_s.group(2)):
+                    if sc_clip["tag"] == "video":
+                        sc_e = sc_clip["end"] if sc_clip["end"] is not None else min(dur, sc_clip["at"] + (sc_clip["dur"] or 0.0))
+                        if sc_e > sc_clip["at"]:
+                            spk_intervals_fp.append((sc_clip["at"], sc_e))
+                        extra_spk_sec += sc_clip["dur"] or 0.0
+        if dur > 0:
+            fp["speaker_presence_ratio"] = round(
+                min(1.0, fp["fullscreen_speaker_ratio"] + fp["pip_ratio"] + (extra_spk_sec / dur)), 3
+            )
+            # Compute longest contiguous uncovered visual iframe span (Module 2 gap metric)
+            spk_intervals_fp.sort()
+            merged_fp: list[tuple[float, float]] = []
+            for s0, e0 in spk_intervals_fp:
+                if merged_fp and s0 <= merged_fp[-1][1] + 0.05:
+                    merged_fp[-1] = (merged_fp[-1][0], max(merged_fp[-1][1], e0))
+                else:
+                    merged_fp.append((s0, e0))
+            max_gap = 0.0
+            for ic in main_c:
+                if ic["tag"] != "iframe":
+                    continue
+                if re.search(r"(?:outro|ending|subtitles|backdrop|vignette|front-fx|clash-front|halation|overlay)", Path(ic["base_src"]).name, re.I):
+                    continue
+                ic_s = ic["at"]
+                ic_e = ic["end"] if ic["end"] is not None else min(dur, ic_s + (ic["dur"] or 0.0))
+                eff_s = max(ic_s, 3.5) if canon_slot == "v4" else ic_s
+                if ic_e <= eff_s:
+                    continue
+                segs = [(eff_s, ic_e)]
+                for ms, me in merged_fp:
+                    nxt_s: list[tuple[float, float]] = []
+                    for u0, u1 in segs:
+                        if me <= u0 or ms >= u1:
+                            nxt_s.append((u0, u1))
+                        else:
+                            if ms > u0:
+                                nxt_s.append((u0, ms))
+                            if me < u1:
+                                nxt_s.append((me, u1))
+                    segs = nxt_s
+                for u0, u1 in segs:
+                    max_gap = max(max_gap, u1 - u0)
+            fp["max_uncovered_iframe_sec"] = round(max_gap, 2)
 
     scenes_dir = film_dir / "scenes"
     if scenes_dir.is_dir():
@@ -8390,9 +8949,9 @@ def extract_slot_fingerprint(slot_name: str, slot_dir: Path) -> dict[str, Any]:
             if re.search(r"top\s*:\s*11[2-9]\dpx", st) and re.search(r"width\s*:\s*8[4-7]\dpx", st):
                 fp["lower_third_850_boxes"] += 1
             asset_refs = [
-                a or b
-                for a, b in re.findall(
-                    r"""(?:src\s*=\s*["']([^"']+\.(?:jpg|jpeg|png|webp|mp4|webm|mov))(?:#[^"']*)?["']|url\(\s*["']?([^"')]+?\.(?:jpg|jpeg|png|webp))["']?\s*\))""",
+                a or b or c
+                for a, b, c in re.findall(
+                    r"""(?:src\s*=\s*["']([^"']+\.(?:jpg|jpeg|png|webp|mp4|webm|mov))(?:#[^"']*)?["']|url\(\s*["']?([^"')]+?\.(?:jpg|jpeg|png|webp))["']?\s*\)|["']((?:\.\.?/)?assets/[^"'\n]+\.(?:jpg|jpeg|png|webp|mp4|webm|mov))(?:#[^"'\n]*)?["'])""",
                     st,
                     re.I,
                 )
@@ -8400,15 +8959,25 @@ def extract_slot_fingerprint(slot_name: str, slot_dir: Path) -> dict[str, Any]:
             for mm in asset_refs:
                 raw_mm = mm.split("#", 1)[0]
                 bn = Path(raw_mm).name.lower()
-                if bn == "logo.png" or bn in speaker_vids or SPEAKER_VID_NAME_RE.search(bn):
-                    continue
                 ip = (sf.parent / raw_mm).resolve()
                 if not ip.is_file():
                     ip = (film_dir / raw_mm).resolve()
+                ip_sha = _file_sha256(ip)
+                if bn == "logo.png" or _is_declared_shared_input(
+                    ip, ip_sha, slot_credits_by_name.get(bn) or {}, speaker_vids, eff_allowlist
+                ):
+                    continue
                 is_v = ip.suffix.lower() in {".mp4", ".webm", ".mov"}
                 dh = compute_visual_dhash(ip, sample_t=0.5 if is_v else None)
                 if dh is not None:
                     fp["broll_dhashes"][bn] = [f"{dh:016x}"]
+
+    if film_dir.is_dir():
+        fp["non_input_assets"] = _collect_slot_non_input_assets(
+            film_dir,
+            speaker_vids=speaker_vids,
+            shared_allowlist=shared_allowlist or {"sha256": set(), "names": set()},
+        )
 
     return fp
 
@@ -8430,7 +8999,10 @@ def cmd_audit_matrix(args: argparse.Namespace) -> int:
 
     hard_failures: list[str] = []
     warnings: list[str] = []
-    fingerprints = [extract_slot_fingerprint(name, sdir) for name, sdir in slot_dirs]
+    shared_allowlist = _collect_shared_input_allowlist(run_dir)
+    fingerprints = [
+        extract_slot_fingerprint(name, sdir, shared_allowlist=shared_allowlist) for name, sdir in slot_dirs
+    ]
 
     # 0. Fixed 5-slot (G0-G4: master, v1, v2, v3, v4) exact completeness check
     required_slots = {"master", "v1", "v2", "v3", "v4"}
@@ -8560,6 +9132,73 @@ def cmd_audit_matrix(args: argparse.Namespace) -> int:
                 )
             else:
                 seen_bgm_sha[bsha] = (sn, bname)
+
+    # 4.6. Non-Input Full-Asset Zero-Reuse Hard Gate across all 5 slots (image + video + bgm + sfx)
+    # Only raw input sources declared in master-assets/manifest.json / raw/ (and brand logo) may be shared.
+    # Unified hash index catches raw<->raw, raw<->transcoded, and transcoded<->transcoded clones across slots!
+    cat_labels = {"image": "图片/插画/贴纸", "video": "B-roll视频", "bgm": "BGM配乐", "sfx": "拟音SFX"}
+    seen_content_hashes: dict[str, tuple[str, str, str, str]] = {}
+    seen_non_input_libname: dict[tuple[str, str], tuple[str, str]] = {}
+    reported_pairs: set[tuple[str, str, str, str]] = set()
+    non_input_violations: list[str] = []
+
+    for fp in fingerprints:
+        sn = fp["slot"]
+        for item in fp.get("non_input_assets") or []:
+            cat = str(item.get("category") or "media")
+            cat_zh = cat_labels.get(cat, cat)
+            fname = str(item.get("file") or "")
+            cname = str(item.get("canonical_name") or fname.lower())
+            sha = str(item.get("sha256") or "").strip().lower()
+            osha = str(item.get("origin_sha256") or "").strip().lower()
+
+            matched_hash_pair = False
+            for h_kind, h_val in (("file", sha), ("origin", osha)):
+                if not h_val:
+                    continue
+                prev = seen_content_hashes.get(h_val)
+                if prev and prev[0] != sn:
+                    pair_key = (prev[0], prev[1], sn, fname)
+                    if pair_key not in reported_pairs:
+                        reported_pairs.add(pair_key)
+                        mode_lbl = "零复用违规" if (h_kind == "file" and prev[3] == "file") else "同源转码克隆违规"
+                        non_input_violations.append(
+                            f"跨 5 片非输入资产({cat_zh}){mode_lbl}［SHA-256={h_val[:12]}］："
+                            f"`{prev[0]}/{prev[1]}` 与 `{sn}/{fname}` 复用同一素材原件（含改名/转码克隆），除原始输入源外严禁跨片共享"
+                        )
+                    matched_hash_pair = True
+                elif not prev:
+                    seen_content_hashes[h_val] = (sn, fname, cat, h_kind)
+
+            if cname and LIBRARY_HASH_NAME_RE.search(cname):
+                prev_n = seen_non_input_libname.get((cat, cname))
+                if prev_n and prev_n[0] != sn:
+                    pair_key = (prev_n[0], prev_n[1], sn, fname)
+                    if not matched_hash_pair and pair_key not in reported_pairs:
+                        reported_pairs.add(pair_key)
+                        non_input_violations.append(
+                            f"跨 5 片非输入资产({cat_zh})库文件名复用违规："
+                            f"`{prev_n[0]}/{prev_n[1]}` 与 `{sn}/{fname}` 复用同一库文件，严禁跨槽共享"
+                        )
+                else:
+                    seen_non_input_libname[(cat, cname)] = (sn, fname)
+
+    if non_input_violations:
+        hard_failures.extend(non_input_violations)
+
+    # 4.7. Module 2 Real-Speaker Portrait Avatar Enforcement across matrix when raw input has on-camera speaker
+    any_speaker_in_matrix = any((f.get("speaker_presence_ratio") or 0.0) > 0.05 for f in fingerprints)
+    if any_speaker_in_matrix:
+        for fp in fingerprints:
+            if fp.get("duration_sec", 0) > 4.0 and (fp.get("speaker_presence_ratio") or 0.0) <= 0.0:
+                hard_failures.append(
+                    f"真人出镜头像缺失违规(Module 2 铁律)：槽位 `{fp['slot']}` 全片未呈现任何真人口播或实时口播人物头像挂件，"
+                    "凡输入素材含真人口播，全屏插画/2.5D剧场必须同步保留真实主讲人实时口播头像！"
+                )
+            elif (fp.get("max_uncovered_iframe_sec") or 0.0) > 3.5:
+                hard_failures.append(
+                    f"真人出镜头像缺失违规(Module 2 铁律)：槽位 `{fp['slot']}` 存在连续 {fp['max_uncovered_iframe_sec']:.1f}s(>3.5s) 全屏插画/剧场/图解场景未挂载实时口播实拍头像(`#speaker-pip`)！"
+                )
 
     # 5. Pacing & visual-mode separation check
     v1_fp = next((f for f in fingerprints if f["canonical_slot"] == "v1"), None)

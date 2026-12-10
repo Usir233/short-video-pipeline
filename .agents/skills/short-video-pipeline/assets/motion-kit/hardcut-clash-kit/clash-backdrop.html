@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1080, height=1920">
+<style>
+  html, body { margin: 0; padding: 0; width: 1080px; height: 1920px; background: #0B0D11; overflow: hidden; }
+  canvas { position: absolute; inset: 0; width: 1080px; height: 1920px; display: block; }
+</style>
+</head>
+<body>
+<canvas id="c" width="1080" height="1920"></canvas>
+<script>
+// Ghost-free obsidian-graphite studio backdrop + >=85% clear behind-speaker kinetic display word
+const canvas = document.getElementById("c"), ctx = canvas.getContext("2d");
+const clamp = (v, a = 0, b = 1) => (v < a ? a : v > b ? b : v);
+const inv = (t, a, b) => (b <= a ? (t >= a ? 1 : 0) : clamp((t - a) / (b - a)));
+const easeOutExpo = (x) => { const c = clamp(x); return c === 1 ? 1 : 1 - Math.pow(2, -10 * c); };
+const ready = (async () => { if (document.fonts && document.fonts.ready) await document.fonts.ready; })();
+
+function frame(t) {
+  ctx.fillStyle = "#0B0D11";
+  ctx.fillRect(0, 0, 1080, 1920);
+  // High-contrast tungsten vs electric-cyan clash studio lighting (symmetrical on 540px)
+  const g1 = ctx.createRadialGradient(540, 420, 30, 540, 460, 740);
+  g1.addColorStop(0, t < 1.2 ? "rgba(255, 76, 56, 0.34)" : "rgba(38, 226, 212, 0.36)");
+  g1.addColorStop(0.6, "rgba(18, 22, 30, 0.18)");
+  g1.addColorStop(1, "rgba(8, 10, 14, 0.92)");
+  ctx.fillStyle = g1; ctx.fillRect(0, 0, 1080, 1920);
+
+  // Subtle vertical scan slits
+  ctx.fillStyle = "rgba(255,255,255,0.025)";
+  for (let x = 90; x <= 990; x += 90) ctx.fillRect(x, 0, 1, 1920);
+
+  // Giant behind-speaker display word cleanly in y=240..580px (>=90% clear above cutout speaker crown!)
+  const p = easeOutExpo(inv(t, 0.00, 0.24));
+  ctx.save();
+  ctx.translate(540, 410 + (1 - p) * 110);
+  ctx.scale(0.88 + 0.12 * p, 0.88 + 0.12 * p);
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.font = '900 280px "Impact", "Arial Black", "Microsoft YaHei", sans-serif';
+  ctx.fillStyle = t < 1.2 ? "#FF4C38" : "#26E2D4";
+  ctx.fillText(t < 1.2 ? "错位" : "分级", -6, 6);
+  ctx.fillStyle = "#F5F7FA";
+  ctx.fillText(t < 1.2 ? "错位" : "分级", 0, 0);
+  ctx.restore();
+}
+window.film = { ready, frame };
+</script>
+</body>
+</html>

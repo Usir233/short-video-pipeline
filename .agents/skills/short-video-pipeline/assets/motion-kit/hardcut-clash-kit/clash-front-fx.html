@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1080, height=1920">
+<style>
+  html, body { margin: 0; padding: 0; width: 1080px; height: 1920px; background: transparent; overflow: hidden; }
+  canvas { position: absolute; inset: 0; width: 1080px; height: 1920px; pointer-events: none; }
+  .sub-wrap { position: absolute; left: 135px; width: 810px; top: 1366px; text-align: center; pointer-events: none; }
+  .sub-txt {
+    font-family: "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    font-size: 54px; font-weight: 900; color: #FFFFFF; letter-spacing: 2px;
+    text-shadow: 0 5px 22px rgba(0,0,0,0.96); line-height: 1.2;
+  }
+  .sub-txt em { font-style: normal; color: #26E2D4; }
+</style>
+</head>
+<body>
+<canvas id="fx" width="1080" height="1920"></canvas>
+<div class="sub-wrap" id="sw"><div class="sub-txt" id="st"></div></div>
+<script>
+// Unobstructed top-layer film-burn flash cut + kinetic accents + 540px centered subtitles
+const fx = document.getElementById("fx"), ctx = fx.getContext("2d");
+const sw = document.getElementById("sw"), st = document.getElementById("st");
+const clamp = (v, a = 0, b = 1) => (v < a ? a : v > b ? b : v);
+const easeOutExpo = (x) => { const c = clamp(x); return c === 1 ? 1 : 1 - Math.pow(2, -10 * c); };
+const CUES = [[0.02, 1.18, "替换为<em>硬核冲突</em>字幕一"], [1.22, 2.34, "替换为<em>操盘破局</em>字幕二"]];
+const ready = (async () => { if (document.fonts && document.fonts.ready) await document.fonts.ready; })();
+
+function frame(t) {
+  ctx.clearRect(0, 0, 1080, 1920);
+  // Film-burn flash transition at cut beat t = 1.20s
+  const burn = Math.max(0, 1 - Math.abs(t - 1.20) / 0.13);
+  if (burn > 0.01) {
+    ctx.save(); ctx.globalCompositeOperation = "screen";
+    const g = ctx.createLinearGradient(0, 0, 1080, 1920);
+    g.addColorStop(0, `rgba(255, 68, 42, ${burn * 0.85})`);
+    g.addColorStop(0.5, `rgba(255, 224, 150, ${burn * 0.65})`);
+    g.addColorStop(1, `rgba(38, 226, 212, ${burn * 0.55})`);
+    ctx.fillStyle = g; ctx.fillRect(0, 0, 1080, 1920); ctx.restore();
+  }
+  let active = -1;
+  for (let i = 0; i < CUES.length; i++) { if (t >= CUES[i][0] && t < CUES[i][1]) { active = i; break; } }
+  if (active < 0) { sw.style.opacity = "0"; return; }
+  const c = CUES[active], pIn = easeOutExpo((t - c[0]) / 0.12), pOut = clamp((c[1] - t) / 0.08);
+  if (st.dataset.i !== String(active)) { st.dataset.i = String(active); st.innerHTML = c[2]; }
+  sw.style.opacity = Math.min(pIn, pOut).toFixed(3);
+  sw.style.transform = `translateY(${((1 - pIn) * 14).toFixed(1)}px)`;
+}
+window.film = { ready, frame };
+</script>
+</body>
+</html>

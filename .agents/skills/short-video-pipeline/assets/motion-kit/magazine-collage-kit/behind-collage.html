@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1080, height=1920">
+<style>
+  html, body { margin: 0; padding: 0; width: 1080px; height: 1920px; background: transparent; overflow: hidden; }
+  canvas { position: absolute; inset: 0; width: 1080px; height: 1920px; display: block; }
+</style>
+</head>
+<body>
+<canvas id="c" width="1080" height="1920"></canvas>
+<script>
+// Behind-speaker giant risograph display typography (92% clear above hair crown!) + torn paper banners
+const canvas = document.getElementById("c");
+const ctx = canvas.getContext("2d");
+const clamp = (v, a = 0, b = 1) => (v < a ? a : v > b ? b : v);
+const inv = (t, a, b) => (b <= a ? (t >= a ? 1 : 0) : clamp((t - a) / (b - a)));
+const easeOutExpo = (x) => { const c = clamp(x); return c === 1 ? 1 : 1 - Math.pow(2, -10 * c); };
+const easeInExpo = (x) => { const c = clamp(x); return c === 0 ? 0 : Math.pow(2, 10 * c - 10); };
+const easeOutBack = (x) => { const c = clamp(x), c1 = 2.0, c3 = c1 + 1; return 1 + c3 * Math.pow(c - 1, 3) + c1 * Math.pow(c - 1, 2); };
+function hash(n) { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453123; return s - Math.floor(s); }
+const step12 = (t) => Math.floor(t * 12);
+
+function buildHalftonePattern() {
+  const p = document.createElement("canvas");
+  p.width = 22; p.height = 22;
+  const px = p.getContext("2d");
+  px.fillStyle = "rgba(244, 237, 224, 0.085)";
+  px.beginPath(); px.arc(5, 5, 1.5, 0, Math.PI * 2); px.fill();
+  px.beginPath(); px.arc(16, 16, 1.5, 0, Math.PI * 2); px.fill();
+  return p;
+}
+let halftonePat = null;
+const ready = (async () => {
+  if (document.fonts && document.fonts.ready) await document.fonts.ready;
+  halftonePat = ctx.createPattern(buildHalftonePattern(), "repeat");
+})();
+
+function drawTornPaperBand(yTop, bandH, progress, color = "#F2E7D3", seed = 1) {
+  if (progress <= 0.001) return;
+  ctx.save(); ctx.beginPath();
+  const xEnd = -40 + 1160 * progress;
+  ctx.moveTo(-40, yTop);
+  for (let x = -40; x <= xEnd; x += 24) ctx.lineTo(x, yTop + (hash(x * 0.13 + seed) - 0.5) * 16);
+  for (let y = yTop; y <= yTop + bandH; y += 18) ctx.lineTo(xEnd + (hash(y * 0.19 + seed * 3) - 0.5) * 24, y);
+  for (let x = xEnd; x >= -40; x -= 24) ctx.lineTo(x, yTop + bandH + (hash(x * 0.17 + seed * 5) - 0.5) * 16);
+  ctx.closePath();
+  ctx.shadowColor = "rgba(0,0,0,0.48)"; ctx.shadowBlur = 24; ctx.shadowOffsetY = 10;
+  ctx.fillStyle = color; ctx.fill(); ctx.restore();
+}
+
+function drawRedScribbleCircle(cx, cy, rx, ry, progress, seed = 1) {
+  if (progress <= 0.01) return;
+  ctx.save(); ctx.strokeStyle = "#E6462E"; ctx.lineWidth = 10; ctx.lineCap = "round"; ctx.beginPath();
+  const maxAng = Math.PI * 2.35 * clamp(progress), steps = 64;
+  for (let i = 0; i <= steps; i++) {
+    const a = -Math.PI * 0.65 + maxAng * (i / steps);
+    const wobble = 1 + (hash(i * 3.1 + seed) - 0.5) * 0.07;
+    const px = cx + Math.cos(a) * rx * wobble, py = cy + Math.sin(a) * ry * wobble;
+    if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+  }
+  ctx.stroke(); ctx.restore();
+}
+
+function frame(t) {
+  ctx.clearRect(0, 0, 1080, 1920);
+  const tick = step12(t);
+  const jx = (hash(tick * 13.7) - 0.5) * 4.5, jy = (hash(tick * 29.3) - 0.5) * 4.5;
+  ctx.save(); ctx.fillStyle = halftonePat; ctx.fillRect(0, 120, 1080, 1040); ctx.restore();
+
+  if (t < 0.78) {
+    const pIn = easeOutBack(inv(t, 0.00, 0.30)), pWhip = easeInExpo(inv(t, 0.54, 0.74));
+    const slideX = -1140 * pWhip, alpha = clamp(1 - pWhip * 1.15);
+    ctx.save(); ctx.translate(slideX, 0); ctx.globalAlpha = alpha * 0.96;
+    drawTornPaperBand(166, 78, easeOutExpo(inv(t, 0.00, 0.24)), "#E8D7B2", 11);
+    ctx.fillStyle = "#181512"; ctx.font = '900 38px "Bahnschrift", "Microsoft YaHei", sans-serif';
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText("NO.01 · 替换为首拍锚点", 540, 206); ctx.restore();
+    ctx.save(); ctx.translate(410 + slideX + jx * 0.5, 485 + (1 - pIn) * 200 + jy * 0.5); ctx.globalAlpha = alpha;
+    ctx.shadowColor = "rgba(0,0,0,0.68)"; ctx.shadowBlur = 32; ctx.shadowOffsetY = 14;
+    ctx.font = '900 300px "Noto Serif SC", "STZhongsong", serif'; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillStyle = "rgba(230, 70, 46, 0.55)"; ctx.fillText("锚点", -8, 8);
+    ctx.fillStyle = "#F6EEDA"; ctx.fillText("锚点", 0, 0); ctx.restore();
+  }
+  if (t >= 0.56 && t < 1.36) {
+    const pIn = easeOutBack(inv(t, 0.60, 0.88)), pBurst = easeInExpo(inv(t, 1.22, 1.35));
+    const scaleQ = (0.55 + 0.45 * pIn) * (1 + 0.55 * pBurst), alpha = clamp(inv(t, 0.58, 0.70) * (1 - pBurst));
+    ctx.save(); ctx.globalAlpha = alpha;
+    drawTornPaperBand(166, 78, easeOutExpo(inv(t, 0.60, 0.84)), "#E6462E", 23);
+    ctx.fillStyle = "#FFF7E6"; ctx.font = '900 38px "Bahnschrift", "Microsoft YaHei", sans-serif';
+    ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("NO.02 · 核心追问", 540, 206); ctx.restore();
+    ctx.save(); ctx.translate(540 + jx * 1.4, 480 + (1 - pIn) * 180 + jy * 1.4);
+    ctx.rotate((hash(tick * 19.1) - 0.5) * 0.09); ctx.scale(scaleQ, scaleQ); ctx.globalAlpha = alpha;
+    ctx.font = '900 410px "Georgia", serif'; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillStyle = "#E6462E"; ctx.fillText("?", -10, 8); ctx.fillStyle = "#FFCB36"; ctx.fillText("?", 0, 0); ctx.restore();
+    ctx.save(); ctx.globalAlpha = alpha * 0.94; drawRedScribbleCircle(540 + jx, 470 + jy, 275, 195, inv(t, 0.72, 1.10), tick * 0.25); ctx.restore();
+  }
+  if (t >= 1.24) {
+    const pIn = easeOutBack(inv(t, 1.26, 1.54)), alpha = clamp(inv(t, 1.24, 1.32)) * clamp((2.35 - t) / 0.14);
+    ctx.save(); ctx.globalAlpha = alpha;
+    drawTornPaperBand(166, 78, easeOutExpo(inv(t, 1.26, 1.50)), "#F4EDE0", 37);
+    ctx.fillStyle = "#0F2A26"; ctx.font = '900 38px "Bahnschrift", "Microsoft YaHei", sans-serif';
+    ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("NO.03 · 核心结论锁定", 540, 206); ctx.restore();
+    ctx.save(); ctx.translate(390 + jx * 0.6, 470 + (1 - pIn) * 190 + jy * 0.6);
+    ctx.scale(0.84 + 0.16 * pIn, 0.84 + 0.16 * pIn); ctx.globalAlpha = alpha;
+    ctx.font = '900 220px "Impact", "Arial Black", "Bahnschrift", sans-serif'; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillStyle = "#19B896"; ctx.fillText("L0-L4", -8, 8); ctx.fillStyle = "#FFC933"; ctx.fillText("L0-L4", 0, 0); ctx.restore();
+  }
+}
+window.film = { ready, frame };
+</script>
+</body>
+</html>

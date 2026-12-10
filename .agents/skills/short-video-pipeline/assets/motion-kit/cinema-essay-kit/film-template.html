@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1080, height=1920">
+<!--
+  04-v4 (G4 · 老郑AI经营论) — A24 电影概念散文流模板
+  工艺：0–2.5s 直接由 Flow Veo 3.1 Quality 4K 定制电影隐喻冷开 + 无框 Halation 衬线排字，
+  随后无缝切入真人口播主体交替叙事，零杂乱挂件。
+-->
+<style>
+  html, body { margin: 0; padding: 0; width: 1080px; height: 1920px; background: #07080A; overflow: hidden; }
+  .essay-vid { object-fit: cover; --of-lut: url(looks/v3-obsidian-film.cube); }
+</style>
+</head>
+<body>
+  <section id="essay-overlay">
+    <iframe id="halation" src="scenes/halation-essay.html#t=0,6.00" at="0.00"></iframe>
+  </section>
+  <section id="main-stage">
+    <!-- 0–2.4s: Flow Veo 3.1 Quality 4K vertical cinema metaphor cold open -->
+    <video id="cold-veo" class="essay-vid" src="assets/flow-v4-coldopen.mp4#t=0,2.40" at="0.00" volume="0"
+           style="left: 0px; top: 0px; width: 1080px; height: 1920px;"></video>
+    <!-- 2.4–6.0s: Clean real-speaker portrait monologue (zero cluttered widgets) -->
+    <video id="spk-main" class="essay-vid" src="assets/master-clip.mp4#t=2.40,6.00" at="2.40" volume="0"
+           style="left: 0px; top: 0px; width: 1080px; height: 1920px; object-position: 50.0% 24%;"></video>
+  </section>
+  <section id="voice-track">
+    <audio id="vo" src="assets/voice-treated.m4a#t=0.00,6.00" at="0.00" volume="1.0" overrides='[{"fade":[0.02,0.04]}]'></audio>
+  </section>
+  <section id="sfx-essay">
+    <audio id="se1" src="assets/slow-camera-push-swell-e24fe8.mp3#t=0,1.60" at="0.00" volume="0.44"></audio>
+    <audio id="se2" src="assets/deep-cinematic-sub-drop-32476f.mp3#t=0,0.90" at="2.32" volume="0.46"></audio>
+  </section>
+</body>
+</html>

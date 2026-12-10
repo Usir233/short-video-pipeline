@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1080, height=1920">
+<style>
+  html, body { margin: 0; padding: 0; width: 1080px; height: 1920px; background: transparent; overflow: hidden; }
+  canvas { position: absolute; inset: 0; width: 1080px; height: 1920px; pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="c" width="1080" height="1920"></canvas>
+<script>
+// A24 Cinema Essay pure-canvas Halation serif display typography (68-104px, zero cards, 540px centered)
+const canvas = document.getElementById("c"), ctx = canvas.getContext("2d");
+const clamp = (v, a = 0, b = 1) => (v < a ? a : v > b ? b : v);
+const inv = (t, a, b) => (b <= a ? (t >= a ? 1 : 0) : clamp((t - a) / (b - a)));
+const easeOutExpo = (x) => { const c = clamp(x); return c === 1 ? 1 : 1 - Math.pow(2, -10 * c); };
+const ready = (async () => { if (document.fonts && document.fonts.ready) await document.fonts.ready; })();
+
+function drawHalationText(text, x, y, sizePx, alpha) {
+  if (alpha <= 0.01) return;
+  ctx.save(); ctx.globalAlpha = alpha; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.font = `700 ${sizePx}px "Noto Serif SC", "STZhongsong", serif`;
+  // Red-amber 35mm optical halation bloom pass
+  ctx.shadowColor = "rgba(232, 140, 62, 0.72)"; ctx.shadowBlur = 34;
+  ctx.fillStyle = "rgba(255, 224, 178, 0.42)"; ctx.fillText(text, x, y);
+  // Crisp ivory core ink pass
+  ctx.shadowColor = "rgba(0, 0, 0, 0.85)"; ctx.shadowBlur = 18;
+  ctx.fillStyle = "#F7F1E3"; ctx.fillText(text, x, y);
+  ctx.restore();
+}
+
+function frame(t) {
+  ctx.clearRect(0, 0, 1080, 1920);
+  // Subtle letterbox cinema vignette
+  const vig = ctx.createRadialGradient(540, 960, 380, 540, 960, 1180);
+  vig.addColorStop(0, "rgba(0,0,0,0)"); vig.addColorStop(1, "rgba(4,5,7,0.58)");
+  ctx.fillStyle = vig; ctx.fillRect(0, 0, 1080, 1920);
+
+  // Cold-open Halation essay title over Flow Veo 3.1 4K metaphor (0.10 -> 2.30s)
+  if (t < 2.35) {
+    const a = easeOutExpo(inv(t, 0.10, 0.55)) * clamp((2.32 - t) / 0.25);
+    drawHalationText("能力不分级", 540, 880, 88, a);
+    drawHalationText("AI 永远停在玩具", 540, 995, 76, a * easeOutExpo(inv(t, 0.45, 0.95)));
+  }
+}
+window.film = { ready, frame };
+</script>
+</body>
+</html>

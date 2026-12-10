@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1080, height=1920">
+<!--
+  03-v3 (G3 · 老郑AI经营实战) — 影视飓风硬核交锋流模板
+  核心铁律：
+  1) 仅装饰巨字允许位于人物后层且保留 >= 85% 清晰可读区；所有核心数据/道具图置顶前景层 100% 零遮挡；
+  2) 启用 cutout 重定位主讲人时，底层必须使用干净深色石墨纹理底板（scenes/clash-backdrop.html），严禁轻模糊原人物底板防双头重影；
+  3) 专属硬切风声、重锤低频卡点、故障电音微闪，跨 5 片零复用。
+-->
+<style>
+  html, body { margin: 0; padding: 0; width: 1080px; height: 1920px; background: #0B0D11; overflow: hidden; }
+  .spk-clash {
+    object-fit: cover;
+    --of-lut: url(looks/tech-keynote.cube);
+    --of-cutout: 1;
+    --of-cutout-mode: 1;
+    --of-cutout-edge: 0.26;
+    --of-cutout-shrink: 0.04;
+    --of-cutout-despill: 0.45;
+    filter: contrast(1.10) saturate(0.96) drop-shadow(0 20px 38px rgba(0, 0, 0, 0.85));
+  }
+</style>
+</head>
+<body>
+  <section id="clash-front">
+    <iframe id="fx-front" src="scenes/clash-front-fx.html#t=0,2.40" at="0.00"></iframe>
+  </section>
+  <section id="speaker-fg">
+    <video id="spk-fg" class="spk-clash" src="assets/master-clip.mp4#t=0.00,2.40" at="0.00" volume="0"
+           style="left: 0px; top: 510px; width: 1080px; height: 1410px; object-position: 50.0% 22%;"></video>
+  </section>
+  <section id="main-stage">
+    <iframe id="bg-stage" src="scenes/clash-backdrop.html#t=0,2.40" at="0.00"></iframe>
+  </section>
+  <section id="voice-track">
+    <audio id="vo" src="assets/voice-treated.m4a#t=0.00,2.40" at="0.00" volume="1.0" overrides='[{"fade":[0.02,0.04]}]'></audio>
+  </section>
+  <section id="sfx-clash">
+    <audio id="sc1" src="assets/fast-zoom-whoosh-663019.mp3#t=0,0.42" at="0.00" volume="0.52"></audio>
+    <audio id="sc2" src="assets/deep-sub-hammer-hit-5bc86e.mp3#t=0,0.55" at="0.82" volume="0.58"></audio>
+    <audio id="sc3" src="assets/electric-short-circuit-glitch-becd4c.mp3#t=0,0.34" at="1.35" volume="0.44"></audio>
+  </section>
+</body>
+</html>

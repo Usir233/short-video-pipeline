@@ -8,7 +8,14 @@
 
 ## 一、特效美学总纲：具象业务叙事优先与消灭“脱离语境抽象废画”四条铁律
 
-1. **具象业务载体优先、严打抽象废线与伪进度条铁律（Concrete Narrative Over Abstract Filler）**：
+1. **具象业务载体优先、逐词伴随动效防剧透与消灭“脱离语境抽象废画”五条铁律（Concrete Narrative & Word-Beat Choreography）**：
+   - **彻底淘汰廉价网页 UI 弹窗，全面启用 5 套电影/商业编辑部级正交视觉引擎（`.agents/skills/short-video-pipeline/assets/motion-kit/`）**：废除旧版深色圆角网页卡片与 `40px` 极简 SVG 线框图标模板！针对片头 `0–3s` 疑问递进及全片高频实体词，必须对照 `subtitles.html` 字头秒数，调用 `assets/motion-kit/` 下对应槽位的独立电影级引擎按「防剧透三拍揭示（主体 → 疑问悬念 → 答案锁定）」逐拍演绎，**且所有核心道具、贴纸、插画与 3D 雕塑必须落在 100% 零遮挡净空区或前景层，严禁被主讲人头/肩裁切**：
+     - `00-master`（`G0 / S01` → `3d-keynote-kit/`）：**Apple Keynote 真 3D 无框空间流**（工作区 `node_modules/three` WebGL2 PBR + 程序化柔光箱 HDR `PMREMGenerator` + 3D 镜面底座 + 24 片 3D 碎片爆破汇聚重组 + 宽银幕光晕；vendoring 到 `film/vendor/` 时**必须同时拷贝 `three.module.js` 与 `three.core.js`**！主讲人 `--of-cutout: 1` 稳坐 `top: 640px` 下部净空位，上部 3D 雕塑 100% 零遮挡）；
+     - `01-v1`（`G1 / S02` → `magazine-collage-kit/`）：**头部杂志撕纸拼贴风（无重影版）**（Flow `Nano Banana 3` 原生 2K 真 Alpha 素材加工为手撕白边贴纸置于前景层 100% 零遮挡 + 牛皮胶带 + `12fps` 定格抖动 + 手撕牛皮纸转场 + 粗马克笔划刷 + RGB 冲击闪光；底层采用 `studio-backdrop.html` 干净暗墨纸纹底板彻底消灭双头鬼影）；
+     - `02-v2`（`G2 / S03` → `editorial-theater-kit/`）：**小Lin说 / Monocle 2.5D 角色插画剧场（真人头像必现版）**（Flow `Nano Banana 3` 真透明角色图层 + `#F4EDE0` 暖米档案纸 3 层视差横甩 + OpenFilm `--blur --samples 4~5` 真快门运动模糊 + 神秘剪影转聚光灯全彩揭示 + 星芒爆发；**输入含真人口播时强制挂载 `540px` 顶部中轴 `184×184px` 实时口播圆形实拍头像，与标题/插画/字幕保持 `≥24px` 净距、零遮挡、口型毫秒同步**）；
+     - `03-v3`（`G3 / S08` → `hardcut-clash-kit/`）：**影视飓风硬核交锋流**（干净暗黑石墨纹理底板防重影 + `--of-cutout: 1` 巨字半穿插［仅装饰大字允许发顶轻叠且保留 `≥85%` 可读区，核心数据/道具置顶零遮挡］+ 胶片闪切/灼烧漏光 + 高密度卡点快剪）；
+     - `04-v4`（`G4 / S04` → `cinema-essay-kit/`）：**A24 电影概念散文流**（`0–2.5s` Flow `Veo 3.1 Quality 4K` 定制隐喻短片冷开 + 黑曜石暗金光影场与无框 `68–104px` Halation 衬线排字，无缝衔接入真人口播主体，零杂乱卡片）。
+   - **渲染工程提速约定**：纯 2.5D 剧场/纯代码动效直接启用 OpenFilm `--blur --samples 4~5` 渲染（`2.35s` 仅需约 `15s`）；**带 `--of-cutout: 1` 逐帧 AI 人物抠像的重计算段落仅限用于关键 `2–5s` 冷开或高潮拍点**（常规口播段无需开抠像，兼顾顶级画质与渲染时长）。
    - **鼓励真实业务视觉隐喻（`master` 与 `v1–v3` 全面放行具象容器）**：凡口播涉及真实交易、搜索对话、商品卖点、组织分级或算账对比，鼓励直接绘制让观众一秒看懂的具象业务载体——如**双态对话气泡追问流、商品/Listing 批注卡、暖棉纸手账因果拆解树、冷暖双域红笔划除交锋台、多维行业对照表**；不再机械限制 SVG `<rect>` 数量或合理业务卡片（仅 `04-v4` · `S04` 电影独白槽继续严禁一切 UI 卡片与图表）；
    - **抽象废线与空话清零令**：**严禁**脱离当句口播具体名词（如爬山、护膝、65L/28L 背包、L0–L4 等级）去画“一根无意义弯线 + 空转正方体 + 底层逻辑/生态赋能大词”敷衍交差！非收尾图形页必须通过 `qc_video.py` 双通道（HTML DOM + `<script>` 字符串字面量）当句具体业务实体词锚定校验；
    - **伪进度条清零令**：除非当句口播含真实可量化数值（具体 `%`、倍数 `×`、金额、规格、起止年份）并在画面或 `<canvas>` 脚本中标出该数字，**一律严禁**绘制无刻度的水平进度条充当装饰；
@@ -80,7 +87,7 @@ OpenFilm 按 `<section>` 出现顺序从上往下叠放图层（第一个 `<sect
   <section id="subtitles"><iframe id="sub-all" src="scenes/subtitles.html#t=0,45.0"></iframe></section>
   <!-- Track 3: x=540px 中轴水平居中重音锚点与顶部刊头徽标层（left: 0; width: 100%; display: flex; justify-content: center; text-align: center，fx-brand-badge.html 居顶栏 top: 168–196px，严禁 left: 60–72px 角落角标！零复读字幕，单条锚点 <= 6.0s） -->
   <section id="overlays">...</section>
-  <!-- Track 4: 按需高潮抠像前景人物层（单段 <= 4.2s，人脸对齐 540px 中轴，底层必须有同源 bokeh-bed！） -->
+  <!-- Track 4: 按需高潮抠像前景人物层（仅限关键 2–5s 冷开/高潮，人脸对齐 540px 中轴，重定位时底层严禁轻模糊原人物视频防双头重影！） -->
   <section id="cutout-fg">...</section>
   <!-- Track 5: 全画幅光学控光暗角与胶片肌理层（PF5 + AT1） -->
   <section id="vignette-grade">...</section>
@@ -147,8 +154,12 @@ OpenFilm 按 `<section>` 出现顺序从上往下叠放图层（第一个 `<sect
    - `v3-obsidian-film.cube`（`S04 / S07` · **`04-v4`［`G4 老郑AI经营论`］绑定**）：环境降饱和 `-26%`，深沉黑曜石暗部 + 高光暖象牙胶片滚降。
 2. **`PF2` 商业人像自然精修（OpenFilm 原生语义美颜）**：
    统一推荐克制配方：`--of-beauty-even: 0.22; --of-beauty-eye-bright: 0.24; --of-beauty-dark-circles: 0.18; --of-beauty-texture: 0.72; --of-beauty-protect-glasses: 1`（提亮眼神光、匀净肤色、保留 `72%` 真实毛孔质感且绝不拉歪眼镜框；严禁开启 `slim / jaw / eyes > 0.1` 造成网红脸形变）。
-3. **`PF3` 同源模糊底光学浅景深分离（根治抠像绿毛边死命令）**：
-   - **硬性合成律**：凡启用 `--of-cutout: 1`，**严禁底层放纯黑/纯色 CSS 渐变页**！必须在 `main-stage` 同一时间区间垫入同源 `<video class="bokeh-bed">`（放大 `1.08×` + `blur(18px) brightness(0.44) saturate(0.58)` + 同一 LUT），上层 `cutout-fg` 挂 `--of-cutout-edge: 0.22; --of-cutout-shrink: 0.08; --of-cutout-despill: 0.65` 且 **`width >= 1080px`**，单段时长控在 `≤ 4.2s`。
+3. **`PF3` `--of-cutout: 1` 安全底板铁律（固化 Demo A 防双头重影教训，由 `qc_video.py preflight-film` 硬拦截）**：
+   - **无重影底板死命令**：凡在 OpenFilm 中启用 `--of-cutout: 1` 抠出前景主讲人并对前景进行了位移（如 `top: 470px` / `top: 640px` 下沉留出上部英雄净空区）或缩放时，**严禁**在底层保留错位且仅轻度模糊（如 `blur(4px–18px)`）的原人物视频（会产生“背景重影双头”穿帮）！底层**必须**采用以下三种干净方案之一：
+     1. **程序化/实体质感演播室纯底板**（如 `magazine-collage-kit/studio-backdrop.html` 暗墨纸纹、`3d-keynote-kit/spatial-3d-stage.html` 黑曜石 WebGL2 演播室、`hardcut-clash-kit/clash-backdrop.html` 深石墨纹理墙）；
+     2. **Google Flow 独立生成的干净无人物场景背景图/空镜**；
+     3. 若必须同源虚化取色，强制 **`blur(≥36px) + brightness(≤0.26) + scale(≥1.28)`** 且在逐帧视觉核验中确认零可辨识人像重影。
+   - **边缘精修与时长预算**：前景 `cutout-fg` 挂 `--of-cutout-edge: 0.26–0.28; --of-cutout-shrink: 0.04; --of-cutout-despill: 0.44–0.50` 且 **`width >= 1080px`**（防半空切双肩），仅用于关键 **`2–5s`** 冷开或高潮拍点。
 4. **`PF4` 远中景人后纵深巨字（近景机位自动熔断令）**：
    - 准入前提：源片实测五官跨度 **`chin_v - head_top_v ≤ 0.42`**（中景，双肩完整在画内）且 `<video>` `width >= 1080px`；人后仅允许在 `y = 250..520px` 放 **单行 `2–4` 字超短巨词**（发梢轻压 `≤15%`）。
    - **熔断条件**：若 `chin_v - head_top_v > 0.42`（近景大头，强行下沉必截胸或缩窄必切双肩成无臂纸片人），**硬性禁用人后字**，一律改走 `PF3` 浅景深 + 前景下方无框巨字！
@@ -219,7 +230,7 @@ const easeInOutSine = (x) => -(Math.cos(Math.PI * clamp(x)) - 1) / 2;
 
 #### 2. 两阶段确定性音频工程与声画配对铁律
 1. **前级合规扫描、敏感词「1000Hz 哔声」屏蔽与人声母带化（必跑 `scan-compliance` + `prepare-voice --bleeps`）**：先对 ASR/SRT 执行 `qc_video.py scan-compliance` 输出 `compliance-bleeps.json`（涵盖国内跨平台词如 `抖音→某音`、`小红书→某红书`、`视频号→某频号`、`微信→某信`、`快手→某手`、`淘宝/拼多多→某宝/某多多` 及广告法极限词、私域导流词、财税灰产词、`死/杀/诈骗/破产` 等风控词；正常保留亚马逊/独立站/领星/AI 业务词）；再运行 `qc_video.py prepare-voice --bleeps <compliance-bleeps.json>` 一体完成 `85Hz` 高通 + `260Hz` 去胸闷 + `3.6kHz/9.5kHz` 空气激励 + `3:1` 柔顺压缩 + **对敏感词精准静音并混入 `-18 dBFS` 标准 `1000Hz` 广播级「哔」声**，同时在 `subtitles.html` 与 `scenes/*.html` 同步替换为 `某音` 等脱敏词（由 `qc_video.py audit-render` 硬阻断未屏蔽漏词）。
-2. **SFX 入库归一化（必跑 `qc_video.py normalize-sfx`）**：淘汰 `< -50 LUFS` 静音坏件，合格音效峰值统一归至 `-3.0 dBTP`。
+2. **分风格互斥物理拟音 SFX 入库与归一化（`sfx-style-index.json` + `claim-asset --asset-type sfx` + `normalize-sfx`）**：淘汰全片通用闷响！按 `assets/motion-kit/sfx-style-index.json` 5 池互斥分派各槽专属物理拟音（缺口由该槽独立 Flow / Flow Music 工作空间补齐），入库前以 `svp_concurrency.py claim-asset --asset-type sfx` 锁定（严禁跨 5 片复用，由 `audit-matrix` 按 SHA-256 + 库名硬阻断），入库后必跑 `qc_video.py normalize-sfx` 淘汰 `< -50 LUFS` 静音坏件并将合格峰值归至 `-3.0 dBTP`。
 3. **自动侧链呼吸配乐床（必跑 `qc_video.py build-bgm-bed`）**：自动稳压 `LRA > 9 LU` 曲目、注入 Cold Open/Outro 推升、`Silence Drop` 金句真空窗与 `sidechaincompress` 人声开口自动退让 `4 dB`。
 4. **「无物理动量不配音」与槽位音色黑名单**：
    - 纯排版文字淡入、去焦显影、常规字幕切换 **一律 `0` 音效**；

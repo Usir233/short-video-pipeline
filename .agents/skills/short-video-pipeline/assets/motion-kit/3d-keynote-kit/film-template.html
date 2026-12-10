@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1080, height=1920">
+<!--
+  00-master (G0 · 跨境AI十亿增长局) — Apple Keynote 真 3D 无框空间流模板
+  前置步骤：将工作区 node_modules/three/build/three.module.js 与 three.core.js 一并拷贝到 film/vendor/
+  安全约定：主讲人通过 cutout 稳坐下部净空位（top: 640px），上部 Three.js 3D 雕塑 100% 零遮挡；
+  --of-cutout: 1 仅限用于关键 2–5s 冷开/高潮拍点，常规口播段无需开启抠像以兼顾渲染速度。
+-->
+<style>
+  html, body {
+    margin: 0; padding: 0; width: 1080px; height: 1920px;
+    background: #04070A; overflow: hidden;
+  }
+  @keyframes keynote-seat {
+    0%   { scale: 1.00; translate: 0px 14px; }
+    54%  { scale: 1.025; translate: 0px 0px; }
+    100% { scale: 1.045; translate: 0px -6px; }
+  }
+  .spk-keynote {
+    object-fit: cover;
+    --of-lut: url(looks/master-editorial.cube);
+    --of-cutout: 1;
+    --of-cutout-mode: 1;
+    --of-cutout-edge: 0.28;
+    --of-cutout-shrink: 0.04;
+    --of-cutout-despill: 0.45;
+    --of-beauty-even: 0.22;
+    --of-beauty-eye-bright: 0.24;
+    --of-beauty-protect-glasses: 1;
+    filter: contrast(1.08) brightness(0.98) drop-shadow(0 0 38px rgba(86, 232, 204, 0.16)) drop-shadow(0 24px 48px rgba(0, 0, 0, 0.88));
+    animation: keynote-seat var(--clip-length) cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+</style>
+</head>
+<body>
+  <!-- Track 1 (TOP): Anamorphic horizontal lens flare streak + 540px centered zero-pill subtitles -->
+  <section id="keynote-front">
+    <iframe id="front-subs" src="scenes/front-keynote-subs.html#t=0,2.35" at="0.00"></iframe>
+  </section>
+
+  <!-- Track 2: Speaker seated cleanly in lower Keynote anchor (top: 640px -> 100% unobstructed upper 3D stage) -->
+  <section id="speaker-fg">
+    <video id="spk-fg" class="spk-keynote" src="assets/master-clip.mp4#t=0.00,2.35" at="0.00" volume="0"
+           style="left: 0px; top: 640px; width: 1080px; height: 1280px; object-position: 50.0% 20%;"></video>
+  </section>
+
+  <!-- Track 3 (BOTTOM): TRUE Three.js WebGL2 PBR 3D Stage (Zero ghosting — pure obsidian studio!) -->
+  <section id="main-stage">
+    <iframe id="three-stage" src="scenes/spatial-3d-stage.html#t=0,2.35" at="0.00"></iframe>
+  </section>
+
+  <!-- Audio: Voice + 00-master Exclusive Metallic/Crystal/Digital Foley SFX (Zero cross-slot reuse!) -->
+  <section id="voice-track">
+    <audio id="vo" src="assets/voice-treated.m4a#t=0.00,2.35" at="0.00" volume="1.0" overrides='[{"fade":[0.02,0.04]}]'></audio>
+  </section>
+  <section id="sfx-whoosh">
+    <audio id="sw1" src="assets/heavy-swinging-metal-whoosh-373aa3.mp3#t=0,0.54" at="0.00" volume="0.46"></audio>
+    <audio id="sw2" src="assets/clean-rising-whoosh-cfcadc.mp3#t=0,0.62" at="0.58" volume="0.48"></audio>
+    <audio id="sw3" src="assets/soft-expanding-whoosh-38ee08.mp3#t=0,0.46" at="1.25" volume="0.54"></audio>
+  </section>
+  <section id="sfx-crystal">
+    <audio id="sc1" src="assets/key-press-chime-479379.mp3#t=0,0.40" at="0.16" volume="0.44"></audio>
+    <audio id="sc2" src="assets/short-digital-wave-sweep-3a4f53.mp3#t=0,0.44" at="0.76" volume="0.42"></audio>
+    <audio id="sc3" src="assets/digital-text-materialize-c9872f.mp3#t=0,0.46" at="1.28" volume="0.48"></audio>
+  </section>
+  <section id="sfx-chime">
+    <audio id="sd1" src="assets/ui-taps-confirmation-chime-7091bd.mp3#t=0,0.55" at="1.44" volume="0.46"></audio>
+  </section>
+</body>
+</html>

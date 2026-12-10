@@ -1,0 +1,184 @@
+{
+  "schema_version": 2,
+  "description": "工作区 .local/openfilm/library/audio/sfx/ 本地物理拟音库（全库 101 条唯一 SHA-256，剔除 4 条实测静音/超低电平坏文件后共 97 条健康可用拟音）按 G0–G4 五大电影级正交视觉流派互斥分派索引表。跨 5 片严禁跨池复用同一拟音文件；当需要库内未涵盖的定制物理拟音或强氛围过渡音效时，通过对应视频独立 Google Flow Music / Google Flow 工作空间补齐生成并写入该槽 credits.json 与 asset-claims.json。",
+  "library_dir": ".local/openfilm/library/audio/sfx",
+  "total_files": 97,
+  "total_library_files": 101,
+  "excluded_broken_silent": [
+    {"file": "short-data-tick-4025b2.mp3", "reason": "normalize-sfx_rejected(dur=2.48s, TP=-31.7dBTP, I=-54.2LUFS)"},
+    {"file": "wooden-pointer-taps-d55056.mp3", "reason": "normalize-sfx_rejected(dead_silent, TP=-62.2dBTP, I=-70.0LUFS)"},
+    {"file": "bright-ui-pop-de5211.mp3", "reason": "ultra_quiet_noisy(TP=-31.9dBTP, I=-48.6LUFS)"},
+    {"file": "hard-cut-whoosh-e7ed36.mp3", "reason": "normalize-sfx_rejected(silent, TP=-35.5dBTP, I=-62.4LUFS)"}
+  ],
+  "mutually_exclusive": true,
+  "custom_fallback_policy": "缺口定制拟音（如金属棋子落盘、胶片快门连拍、海浪/风铃氛围等）优先使用当前视频独立 Google Flow Music / Google Flow 工作空间生成，严禁从相邻槽位借用已认领 SFX。",
+  "slots": {
+    "00-master": {
+      "account_group": "G0",
+      "account_ip_name": "跨境AI十亿增长局",
+      "aesthetic": "Apple Keynote 真 3D 无框空间流（金属挥舞、水晶玻璃共振、数字凝聚、清脆确认叮响）",
+      "count": 19,
+      "roles": {
+        "transition": [
+          "heavy-swinging-metal-whoosh-373aa3.mp3",
+          "clean-rising-whoosh-cfcadc.mp3",
+          "soft-expanding-whoosh-38ee08.mp3",
+          "clean-digital-swipe-75d284.mp3",
+          "short-digital-wave-sweep-3a4f53.mp3",
+          "clean-high-air-swish-e9b12b.mp3",
+          "soft-outward-whoosh-22a3d2.mp3"
+        ],
+        "materialize_data": [
+          "digital-text-materialize-c9872f.mp3",
+          "digital-data-blip-1e822c.mp3",
+          "soft-counter-roll-tick-33567c.mp3",
+          "grid-snap-clicks-8e0e89.mp3",
+          "bright-confident-tick-69b31b.mp3",
+          "subtle-confirmation-ticks-e7c432.mp3"
+        ],
+        "crystal_confirm": [
+          "key-press-chime-479379.mp3",
+          "ui-taps-confirmation-chime-7091bd.mp3",
+          "soft-ui-confirm-tap-2dc337.mp3",
+          "soft-mark-tick-cbbe0b.mp3",
+          "digital-limiter-click-e3eb5d.mp3",
+          "unmute-click-pop-5886e9.mp3"
+        ]
+      }
+    },
+    "01-v1": {
+      "account_group": "G1",
+      "account_ip_name": "时奕聊AI经营",
+      "aesthetic": "头部杂志撕纸拼贴风（纸片滑入、重磅翻页、撕纸、粗马克笔摩擦划刷、机械锁扣）",
+      "count": 20,
+      "roles": {
+        "paper_page": [
+          "paper-sheet-slide-1fb700.mp3",
+          "crisp-page-turn-fa1859.mp3",
+          "heavy-book-page-turn-dd35bb.mp3",
+          "paper-page-turning-138184.mp3",
+          "archival-page-turn-cd70fd.mp3",
+          "paper-map-whoosh-d92717.mp3",
+          "soft-paper-whoosh-1e8ff8.mp3",
+          "soft-paper-whoosh-98adc7.mp3",
+          "soft-band-slide-on-paper-48d315.mp3"
+        ],
+        "marker_ink": [
+          "marker-strike-through-444e4f.mp3",
+          "marker-strokes-on-paper-3f1f52.mp3",
+          "marker-writing-on-paper-165034.mp3",
+          "crayon-check-mark-fb19a6.mp3",
+          "checkbox-pen-ticks-ac05f4.mp3",
+          "dense-pen-ticks-abf540.mp3"
+        ],
+        "collage_lock": [
+          "id-card-tap-c6ce6d.mp3",
+          "mechanical-lock-click-5c7380.mp3",
+          "mechanical-enter-key-efcebf.mp3",
+          "whip-pan-whoosh-1ae2d3.mp3",
+          "tape-rewind-burst-31801d.mp3"
+        ]
+      }
+    },
+    "02-v2": {
+      "account_group": "G2",
+      "account_ip_name": "辰奕AI经营实战",
+      "aesthetic": "小Lin说 / Monocle 2.5D 角色插画剧场（木敲入镜、钢笔铅笔下划线、轻薄翻页甩镜、轻快弹出与星芒叮响）",
+      "count": 20,
+      "roles": {
+        "pointer_page": [
+          "thin-page-flip-whoosh-15faaa.mp3",
+          "soft-picture-book-page-turn-beeb62.mp3",
+          "soft-air-whoosh-reveal-367a40.mp3",
+          "soft-map-zoom-whoosh-b24727.mp3",
+          "quick-soft-whoosh-6fb901.mp3",
+          "quick-line-whooshes-1bcd98.mp3"
+        ],
+        "pen_sketch": [
+          "pen-underline-stroke-8e6470.mp3",
+          "pen-line-whips-06b720.mp3",
+          "pen-stroke-on-paper-66cfc6.mp3",
+          "pen-writing-on-paper-998ba6.mp3",
+          "pen-writing-on-paper-9fe062.mp3",
+          "fountain-pen-writing-d3e7bd.mp3",
+          "three-pen-connector-strokes-86ac4c.mp3",
+          "pencil-line-whoosh-0ae5b7.mp3",
+          "pencil-sketch-strokes-5296eb.mp3",
+          "pencil-stroke-on-paper-cf9848.mp3",
+          "pencil-writing-on-paper-2bde82.mp3",
+          "marker-strokes-on-paper-dab1ce.mp3"
+        ],
+        "pop_chime": [
+          "soft-ui-pop-c0f407.mp3",
+          "soft-tap-descending-chime-32777b.mp3"
+        ]
+      }
+    },
+    "03-v3": {
+      "account_group": "G3",
+      "account_ip_name": "老郑AI经营实战",
+      "aesthetic": "影视飓风硬核交锋流（硬切风声、高速甩镜、重锤低频卡点、故障电音微闪）",
+      "count": 19,
+      "roles": {
+        "hard_cut": [
+          "cinematic-whip-pan-whoosh-f6acf3.mp3",
+          "fast-cinematic-whoosh-2f2139.mp3",
+          "fast-diagonal-graphic-swipe-d89440.mp3",
+          "fast-zoom-whoosh-663019.mp3",
+          "cinematic-gate-whoosh-c8a543.mp3",
+          "reverse-scrub-sweep-165895.mp3",
+          "downward-air-swoosh-90c9aa.mp3"
+        ],
+        "hammer_impact": [
+          "cinematic-impact-boom-87a019.mp3",
+          "cinematic-low-impact-hit-d87f8c.mp3",
+          "cinematic-sub-bass-impact-e489bc.mp3",
+          "deep-cinematic-hit-6f66e9.mp3",
+          "deep-cinematic-hit-e114d0.mp3",
+          "deep-cinematic-push-thud-0a1b82.mp3",
+          "deep-sub-hammer-hit-5bc86e.mp3",
+          "deep-sub-hit-27db3a.mp3",
+          "dry-sub-bass-thud-2fa6ab.mp3",
+          "sub-bass-impact-drop-9aa373.mp3"
+        ],
+        "electric_glitch": [
+          "digital-glitch-pop-d4369a.mp3",
+          "electric-short-circuit-glitch-becd4c.mp3"
+        ]
+      }
+    },
+    "04-v4": {
+      "account_group": "G4",
+      "account_ip_name": "老郑AI经营论",
+      "aesthetic": "A24 电影概念散文流（深沉空气推进、低频潮汐氛围、微弱空间共鸣与柔和转场气流）",
+      "count": 19,
+      "roles": {
+        "atmosphere": [
+          "deep-cave-room-tone-22e999.mp3",
+          "hollow-room-swell-fade-94daf4.mp3",
+          "low-cinematic-pulse-3f17f3.mp3",
+          "warm-sub-swell-2c562e.mp3",
+          "slow-camera-push-swell-e24fe8.mp3"
+        ],
+        "sub_resonance": [
+          "deep-cinematic-sub-drop-32476f.mp3",
+          "deep-cinematic-sub-impact-15914c.mp3",
+          "deep-cinematic-sub-thud-1f2410.mp3",
+          "deep-sub-bass-thump-5141e9.mp3",
+          "deep-sub-boom-7a58fc.mp3",
+          "soft-cinematic-thud-0468b7.mp3"
+        ],
+        "airy_flow": [
+          "clean-cinematic-whoosh-32c7b9.mp3",
+          "low-broad-whoosh-fbf132.mp3",
+          "soft-airflow-whoosh-725808.mp3",
+          "soft-airy-whoosh-0b30cb.mp3",
+          "soft-airy-whoosh-642b77.mp3",
+          "soft-camera-whoosh-2050a2.mp3",
+          "soft-dreamy-whoosh-78718f.mp3",
+          "soft-dust-sweeping-whoosh-0432f7.mp3"
+        ]
+      }
+    }
+  }
+}

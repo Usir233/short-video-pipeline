@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1080, height=1920">
+<!--
+  02-v2 (G2 · 辰奕AI经营实战) — 小Lin说 / Monocle 编辑部 2.5D 角色插画剧场（强制真人实时口播头像版）
+  核心铁律：
+  1) 凡输入素材含真人口播（speaker_present: true），全屏 2.5D 角色插画剧场严禁让真人消失超过 3 秒，
+     必须同步挂载实时口播圆形实拍头像（严格居中 540px 中轴，与主标题/插画/字幕净距 >= 24px，口型毫秒同步）；
+  2) 渲染时可加 OpenFilm `--blur --samples 4` 获得真实快门横甩运动模糊。
+-->
+<style>
+  html, body { margin: 0; padding: 0; width: 1080px; height: 1920px; background: #F4EDE0; overflow: hidden; }
+  /* Live synced real-speaker portrait avatar seated cleanly at top center (cx=540px, y=108..292px) */
+  .spk-avatar {
+    object-fit: cover;
+    --of-lut: url(looks/v2-warm-paper.cube);
+    border-radius: 50%;
+    border: 6px solid #FBF7EE;
+    box-shadow: 0 0 0 2px rgba(24, 32, 40, 0.28), 0 12px 26px rgba(20, 26, 32, 0.24);
+    box-sizing: border-box;
+  }
+</style>
+</head>
+<body>
+  <!-- Track 1 (TOP): Live synced real-speaker circular portrait avatar (100% atomic on <video>, ZERO orphan bezel!) -->
+  <section id="speaker-pip">
+    <video id="spk-av" class="spk-avatar" src="assets/master-clip.mp4#t=0.00,2.35" at="0.00" volume="0"
+           style="left: 448px; top: 108px; width: 184px; height: 184px; object-position: 50.0% 24%;"></video>
+  </section>
+
+  <!-- Track 2: 2.5D Monocle Archival Paper Character Theater (3-layer parallax + NB3 alpha props + subtitles) -->
+  <section id="main-stage">
+    <iframe id="stage" src="scenes/editorial-theater.html#t=0,2.35" at="0.00"></iframe>
+  </section>
+
+  <!-- Audio: Voice + 02-v2 Exclusive Page/Pen/Chime Foley SFX (Zero cross-slot reuse!) -->
+  <section id="voice-track">
+    <audio id="vo" src="assets/voice-treated.m4a#t=0.00,2.35" at="0.00" volume="1.0" overrides='[{"fade":[0.02,0.04]}]'></audio>
+  </section>
+  <section id="sfx-motion">
+    <audio id="sm1" src="assets/soft-map-zoom-whoosh-b24727.mp3#t=0,0.44" at="0.00" volume="0.44"></audio>
+    <audio id="sm2" src="assets/thin-page-flip-whoosh-15faaa.mp3#t=0,0.52" at="0.56" volume="0.52"></audio>
+    <audio id="sm3" src="assets/soft-air-whoosh-reveal-367a40.mp3#t=0,0.68" at="1.26" volume="0.54"></audio>
+  </section>
+  <section id="sfx-brush">
+    <audio id="sb1" src="assets/pen-underline-stroke-8e6470.mp3#t=0,0.38" at="0.14" volume="0.46"></audio>
+    <audio id="sb2" src="assets/pencil-line-whoosh-0ae5b7.mp3#t=0,0.42" at="0.54" volume="0.42"></audio>
+    <audio id="sb3" src="assets/marker-strokes-on-paper-dab1ce.mp3#t=0,0.46" at="1.38" volume="0.46"></audio>
+  </section>
+  <section id="sfx-pop">
+    <audio id="sp1" src="assets/soft-ui-pop-c0f407.mp3#t=0,0.35" at="0.72" volume="0.45"></audio>
+    <audio id="sp2" src="assets/soft-tap-descending-chime-32777b.mp3#t=0,0.62" at="1.30" volume="0.48"></audio>
+  </section>
+</body>
+</html>

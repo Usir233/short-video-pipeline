@@ -40,6 +40,8 @@ from svp_concurrency import (  # noqa: E402
     canonical_flow_workspace_id,
     claim_asset_entry,
     claim_flow_workspace,
+    compute_file_sha256,
+    infer_asset_type,
     infer_batch_and_slot,
     is_asset_claimed,
 )
@@ -1205,16 +1207,32 @@ def cmd_register(args: argparse.Namespace) -> int:
             )
             return 3
 
-    is_visual_supp = (
-        (src.suffix.lower() in VIDEO_EXTS or src.suffix.lower() in IMAGE_EXTS)
-        and src.name.lower() != "logo.png"
-        and args.type not in {"voice", "bgm", "ai_bgm", "flow_music", "sfx", "audio", "speaker_video"}
+    norm_claim_type = infer_asset_type(media_file=src, explicit_type=args.type)
+    is_shared_raw_input = (
+        src.name.lower() == "logo.png"
+        or (args.type or "").lower() in {"voice", "speaker_video", "input_source", "supplied_source"}
     )
+    is_non_input_media = (
+        (src.suffix.lower() in VIDEO_EXTS or src.suffix.lower() in IMAGE_EXTS or src.suffix.lower() in AUDIO_EXTS)
+        and not is_shared_raw_input
+    )
+    src_sha256 = compute_file_sha256(src)
     claim_info: dict[str, Any] | None = None
-    if is_visual_supp and not getattr(args, "allow_duplicate", False):
-        # For Flow assets generated in the same video's dedicated project, avoid key collision on the
-        # shared project URL across distinct shots while still enforcing 64-bit dHash uniqueness!
-        claim_asset_id = f"flow:{flow_ws}:{slot_id}:{shot_id}:{src.stem}" if is_flow_source else ""
+    if is_non_input_media and not getattr(args, "allow_duplicate", False):
+        # For Flow / Flow Music assets generated in this slot's dedicated project, avoid key collision on the
+        # shared project URL across distinct shots while still enforcing SHA-256 + 64-bit dHash uniqueness!
+        bn_low = src.name.lower()
+        has_lib_id = bool(re.search(r"(?:-[0-9a-f]{6}\.[a-z0-9]{2,5}$|pixabay-\d+)", bn_low, re.I))
+        if is_flow_source:
+            claim_asset_id = f"flow:{norm_claim_type}:{flow_ws}:{slot_id}:{shot_id}:{src.stem}"
+        elif has_lib_id and norm_claim_type in {"sfx", "bgm"}:
+            claim_asset_id = f"{norm_claim_type}:{bn_low}"
+        elif not args.url and not has_lib_id and src_sha256:
+            # Generic local filenames (e.g., prop.png / bgm.m4a) with distinct contents across slots must not
+            # false-collide on basename; identity is enforced by SHA-256 + 64-bit visual dHash.
+            claim_asset_id = f"{norm_claim_type}:sha:{src_sha256[:16]}"
+        else:
+            claim_asset_id = ""
         claim_url = "" if is_flow_source else args.url
         claim_info = claim_asset_entry(
             batch_id=batch_id,
@@ -1222,21 +1240,24 @@ def cmd_register(args: argparse.Namespace) -> int:
             shot_id=shot_id,
             asset_id=claim_asset_id,
             url=claim_url,
-            title=src.stem,
+            title=src.stem if (has_lib_id or claim_url) else "",
             media_file=src,
+            asset_type=norm_claim_type,
+            sha256=src_sha256 or "",
         )
         if not claim_info.get("claimed"):
             conflict = claim_info.get("conflict_with") or {}
             print(
-                f"错误：跨槽/同批视觉素材撞车拦截({claim_info.get('reason')})！"
-                f"`{src.name}` 与批次 `{batch_id}` 已认领素材冲突(占用槽位={conflict.get('slot')}, 文件={conflict.get('file')})。\n"
-                "请立即换选 candidate-sheet 中的第 2/3 条候选或更换具象词重新搜索，严禁多片共用同源 B-roll！",
+                f"错误：跨槽/同批非输入资产({norm_claim_type})撞车拦截({claim_info.get('reason')})！"
+                f"`{src.name}` 与批次 `{batch_id}` 已认领资产冲突(占用槽位={conflict.get('slot')}, 文件={conflict.get('file')})。\n"
+                "严格执行「非输入源全资产(图片/B-roll/BGM/SFX)跨 5 片零复用」，请换选本槽专属资产！",
                 file=sys.stderr,
             )
             return 3
 
     credit_meta: dict[str, Any] = {
         "type": args.type,
+        "asset_category": norm_claim_type,
         "source": args.source,
         "url": args.url or flow_url,
         "license": args.license,
@@ -1246,6 +1267,7 @@ def cmd_register(args: argparse.Namespace) -> int:
         "fit_reason": fit_reason,
         "batch_id": batch_id,
         "ai_generated": ai_generated,
+        "sha256": src_sha256,
         "dhash": (claim_info.get("entry") or {}).get("dhash") if claim_info else None,
     }
     if flow_ws:

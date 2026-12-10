@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1080, height=1920">
+<style>
+  html, body { margin: 0; padding: 0; width: 1080px; height: 1920px; background: #101113; overflow: hidden; }
+  canvas { position: absolute; inset: 0; width: 1080px; height: 1920px; display: block; }
+</style>
+</head>
+<body>
+<canvas id="bg" width="1080" height="1920"></canvas>
+<script>
+// Ghost-free procedural dark charcoal archival paper studio backdrop for --of-cutout: 1 repositioned foreground speaker
+const canvas = document.getElementById("bg");
+const ctx = canvas.getContext("2d");
+function hash(n) { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453123; return s - Math.floor(s); }
+
+function buildDarkPaperTile() {
+  const p = document.createElement("canvas");
+  p.width = 256; p.height = 256;
+  const px = p.getContext("2d");
+  px.fillStyle = "#121316";
+  px.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 2000; i++) {
+    const x = hash(i * 13.1) * 256;
+    const y = hash(i * 23.7) * 256;
+    const warm = hash(i * 7.9) > 0.45;
+    px.fillStyle = warm ? "rgba(235, 220, 186, 0.038)" : "rgba(0, 0, 0, 0.16)";
+    px.fillRect(x, y, 1.6 + hash(i * 3.1) * 2.4, 1.4);
+  }
+  px.strokeStyle = "rgba(244, 237, 224, 0.025)";
+  px.lineWidth = 1;
+  for (let j = 0; j < 32; j++) {
+    const fx = hash(j * 41.3) * 256;
+    const fy = hash(j * 19.7) * 256;
+    px.beginPath();
+    px.moveTo(fx, fy);
+    px.lineTo(fx + (hash(j * 5.9) - 0.5) * 36, fy + (hash(j * 8.3) - 0.5) * 22);
+    px.stroke();
+  }
+  return p;
+}
+
+let paperPat = null;
+const ready = (async () => { paperPat = ctx.createPattern(buildDarkPaperTile(), "repeat"); })();
+
+function frame(t) {
+  ctx.fillStyle = paperPat;
+  ctx.fillRect(0, 0, 1080, 1920);
+
+  // Subtle warm studio cyclorama key glow centered symmetrically at x = 540px
+  const breathe = Math.sin(t * 1.4) * 18;
+  const key = ctx.createRadialGradient(540, 560 + breathe, 40, 540, 620 + breathe, 860);
+  key.addColorStop(0, "rgba(68, 56, 44, 0.46)");
+  key.addColorStop(0.52, "rgba(26, 28, 32, 0.24)");
+  key.addColorStop(1, "rgba(8, 9, 11, 0.82)");
+  ctx.fillStyle = key;
+  ctx.fillRect(0, 0, 1080, 1920);
+
+  // Fine editorial architectural grid rules (symmetrical on 540px axis, ultra-low opacity)
+  ctx.save();
+  ctx.strokeStyle = "rgba(244, 237, 224, 0.045)";
+  ctx.lineWidth = 1;
+  for (let gx = 90; gx <= 990; gx += 180) {
+    ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, 1920); ctx.stroke();
+  }
+  for (let gy = 160; gy <= 1760; gy += 220) {
+    ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(1080, gy); ctx.stroke();
+  }
+  ctx.restore();
+
+  // Deep studio floor vignette grounding the cutout speaker
+  const floorGrad = ctx.createLinearGradient(0, 1180, 0, 1920);
+  floorGrad.addColorStop(0, "rgba(8, 9, 11, 0)");
+  floorGrad.addColorStop(1, "rgba(5, 6, 8, 0.78)");
+  ctx.fillStyle = floorGrad;
+  ctx.fillRect(0, 1180, 1080, 740);
+}
+window.film = { ready, frame };
+</script>
+</body>
+</html>

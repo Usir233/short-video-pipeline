@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1080, height=1920">
+<style>
+  html, body { margin: 0; padding: 0; width: 1080px; height: 1920px; background: #F4EDE0; overflow: hidden; }
+  canvas { position: absolute; inset: 0; width: 1080px; height: 1920px; display: block; }
+</style>
+</head>
+<body>
+<canvas id="c" width="1080" height="1920"></canvas>
+<script>
+// 2.5D Monocle Editorial Character Theater with clean top-center reservation (y=108..292px) for live real-speaker avatar!
+const canvas = document.getElementById("c"), ctx = canvas.getContext("2d");
+const clamp = (v, a = 0, b = 1) => (v < a ? a : v > b ? b : v);
+const inv = (t, a, b) => (b <= a ? (t >= a ? 1 : 0) : clamp((t - a) / (b - a)));
+const easeOutExpo = (x) => { const c = clamp(x); return c === 1 ? 1 : 1 - Math.pow(2, -10 * c); };
+const easeInOutExpo = (x) => { const c = clamp(x); if (c === 0 || c === 1) return c; return c < 0.5 ? Math.pow(2, 20 * c - 10) / 2 : (2 - Math.pow(2, -20 * c + 10)) / 2; };
+const easeOutBack = (x) => { const c = clamp(x), c1 = 1.9, c3 = c1 + 1; return 1 + c3*Math.pow(c-1,3) + c1*Math.pow(c-1,2); };
+function hash(n) { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453123; return s - Math.floor(s); }
+function loadImg(src) { return new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = src; }); }
+
+function buildSilhouette(img, w, h, color = "#1C2730") {
+  const off = document.createElement("canvas"); off.width = w; off.height = h;
+  const ox = off.getContext("2d"); ox.drawImage(img, 0, 0, w, h);
+  ox.globalCompositeOperation = "source-in"; ox.fillStyle = color; ox.fillRect(0, 0, w, h); return off;
+}
+function buildPaperTile() {
+  const p = document.createElement("canvas"); p.width = 256; p.height = 256;
+  const px = p.getContext("2d"); px.fillStyle = "#F4EDE0"; px.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 1600; i++) {
+    px.fillStyle = hash(i * 5.1) > 0.5 ? "rgba(130, 108, 82, 0.045)" : "rgba(255, 255, 255, 0.09)";
+    px.fillRect(hash(i * 11.3) * 256, hash(i * 29.7) * 256, 2 + hash(i) * 2, 1.5);
+  }
+  px.fillStyle = "rgba(110, 96, 78, 0.11)";
+  for (let gx = 16; gx < 256; gx += 32) for (let gy = 16; gy < 256; gy += 32) { px.beginPath(); px.arc(gx, gy, 1.2, 0, Math.PI * 2); px.fill(); }
+  return p;
+}
+function drawBrushStroke(x0, y0, x1, y1, progress, color, width) {
+  if (progress <= 0.01) return;
+  const p = easeOutExpo(progress), xe = x0 + (x1 - x0) * p, ye = y0 + (y1 - y0) * p;
+  ctx.save(); ctx.strokeStyle = color; ctx.lineWidth = width; ctx.lineCap = "round";
+  ctx.beginPath(); ctx.moveTo(x0, y0); ctx.quadraticCurveTo((x0 + xe) * 0.5, (y0 + ye) * 0.5 - 9, xe, ye); ctx.stroke(); ctx.restore();
+}
+function drawSparkle(cx, cy, r, rot, color) {
+  ctx.save(); ctx.translate(cx, cy); ctx.rotate(rot); ctx.fillStyle = color; ctx.beginPath();
+  for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2, rad = i % 2 === 0 ? r : r * 0.24; if (i === 0) ctx.moveTo(Math.cos(a)*rad, Math.sin(a)*rad); else ctx.lineTo(Math.cos(a)*rad, Math.sin(a)*rad); }
+  ctx.closePath(); ctx.fill(); ctx.restore();
+}
+function drawHandArrow(x0, y0, cx, cy, x1, y1, progress) {
+  if (progress <= 0.01) return;
+  const p = easeOutExpo(progress); ctx.save(); ctx.strokeStyle = "#DC452B"; ctx.lineWidth = 11; ctx.lineCap = "round"; ctx.beginPath();
+  const steps = 40, maxI = Math.floor(steps * p); let lx = x0, ly = y0, px = x0, py = y0;
+  for (let i = 0; i <= maxI; i++) {
+    const u = i / steps, mu = 1 - u, x = mu*mu*x0 + 2*mu*u*cx + u*u*x1, y = mu*mu*y0 + 2*mu*u*cy + u*u*y1;
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); px = lx; py = ly; lx = x; ly = y;
+  }
+  ctx.stroke();
+  if (p > 0.72) {
+    const ang = Math.atan2(ly - py, lx - px); ctx.beginPath();
+    ctx.moveTo(lx - Math.cos(ang - 0.55) * 38, ly - Math.sin(ang - 0.55) * 38); ctx.lineTo(lx, ly);
+    ctx.lineTo(lx - Math.cos(ang + 0.55) * 38, ly - Math.sin(ang + 0.55) * 38); ctx.stroke();
+  }
+  ctx.restore();
+}
+
+let char1Img = null, char2Img = null, char2Sil = null, paperPat = null;
+const CUES = [[0.02, 1.15, "替换为", "核心词一", " 完整字幕"], [1.26, 2.28, "", "核心词二", "完整结论"]];
+const ready = (async () => {
+  if (document.fonts && document.fonts.ready) await document.fonts.ready;
+  paperPat = ctx.createPattern(buildPaperTile(), "repeat");
+  try {
+    [char1Img, char2Img] = await Promise.all([loadImg("../assets/char-01-alpha.png"), loadImg("../assets/char-02-alpha.png")]);
+    char2Sil = buildSilhouette(char2Img, 720, 960, "#1A252E");
+  } catch (_) {}
+})();
+
+function frame(t) {
+  const tick12 = Math.floor(t * 12), boilX = (hash(tick12 * 13.7) - 0.5) * 3.5, boilY = (hash(tick12 * 29.1) - 0.5) * 3.5;
+  const pPan = easeInOutExpo(inv(t, 0.56, 0.88)), camX = 1240 * pPan;
+  const camZoom = (1.10 - 0.10 * easeOutExpo(inv(t, 0.00, 0.36))) + 0.045 * easeOutBack(inv(t, 1.28, 1.62)) - 0.035 * Math.sin(pPan * Math.PI);
+  const camTilt = Math.sin(pPan * Math.PI) * -0.028;
+
+  // 1) Background paper desk (0.55x parallax)
+  ctx.save(); ctx.fillStyle = "#F4EDE0"; ctx.fillRect(0, 0, 1080, 1920);
+  ctx.translate(540, 960); ctx.rotate(camTilt); ctx.scale(camZoom, camZoom); ctx.translate(-540 - camX * 0.55, -960);
+  ctx.fillStyle = paperPat; ctx.fillRect(-400, -400, 3200, 2800);
+  ctx.fillStyle = "rgba(28, 39, 48, 0.06)"; ctx.font = '900 440px "Georgia", serif'; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.fillText("01", 540, 620); ctx.fillText("02", 540 + 1240 * 0.55, 620);
+  ctx.restore();
+
+  // 2) Mid-plane (1.0x parallax): NB3 Characters seated cleanly at y = 550..1460px (ZERO overlap with avatar or title!)
+  ctx.save(); ctx.translate(540, 960); ctx.rotate(camTilt); ctx.scale(camZoom, camZoom); ctx.translate(-540 - camX, -960);
+  if (char1Img) {
+    const pIn = easeOutBack(inv(t, 0.00, 0.38)), by = 1020 + (1 - pIn) * 220, sc = 0.88 + 0.12 * pIn;
+    ctx.save(); ctx.translate(540, by); ctx.scale(sc, sc);
+    ctx.shadowColor = "rgba(24, 30, 36, 0.24)"; ctx.shadowBlur = 32; ctx.shadowOffsetY = 20;
+    ctx.drawImage(char1Img, -350, -466, 700, 932); ctx.restore();
+  }
+  drawHandArrow(860, 880, 1140, 750, 1460, 900, inv(t, 0.44, 0.86));
+  const sx2 = 540 + 1240, sy2 = 1005;
+  if (char2Img && char2Sil) {
+    const pSil = easeOutBack(inv(t, 0.62, 0.94)), pRev = easeOutExpo(inv(t, 1.28, 1.62));
+    ctx.save(); ctx.translate(sx2, sy2 + (1 - pSil) * 180); ctx.scale(0.92 + 0.08 * pSil, 0.92 + 0.08 * pSil);
+    if (pRev < 0.99) ctx.drawImage(char2Sil, -340, -453, 680, 906);
+    if (pRev > 0.005) { ctx.save(); ctx.beginPath(); ctx.arc(0, -30, 720 * pRev, 0, Math.PI * 2); ctx.clip(); ctx.drawImage(char2Img, -340, -453, 680, 906); ctx.restore(); }
+    ctx.restore();
+  }
+  ctx.restore();
+
+  // 3) Foreground headlines (1.32x parallax) cleanly seated at y = 335..495px (30px+ below 108..292px live speaker avatar!)
+  ctx.save(); ctx.translate(540, 960); ctx.rotate(camTilt); ctx.scale(camZoom, camZoom); ctx.translate(-540 - camX * 1.32, -960);
+  const t1In = easeOutBack(inv(t, 0.02, 0.34));
+  ctx.save(); ctx.translate(540, 412); ctx.globalAlpha = clamp(t1In);
+  drawBrushStroke(-160, 58, 160, 48, inv(t, 0.14, 0.42), "rgba(232, 164, 36, 0.52)", 26);
+  ctx.fillStyle = "#DC452B"; ctx.font = '800 30px "Bahnschrift", "Microsoft YaHei", sans-serif'; ctx.textAlign = "center";
+  ctx.fillText("01 · 阶段一", 0, -56 + (1 - t1In) * 24);
+  ctx.fillStyle = "#161B20"; ctx.font = '900 112px "Noto Serif SC", "STZhongsong", serif'; ctx.fillText("核心概念一", 0, 46);
+  ctx.restore();
+
+  const fx2 = 540 + 1240 * 1.32;
+  const pT2Q = clamp(inv(t, 0.66, 0.86) * (1 - inv(t, 1.24, 1.32)));
+  if (pT2Q > 0.01) {
+    ctx.save(); ctx.translate(fx2 + boilX, 412); ctx.globalAlpha = pT2Q;
+    ctx.fillStyle = "#DC452B"; ctx.font = '800 30px "Bahnschrift", "Microsoft YaHei", sans-serif'; ctx.textAlign = "center"; ctx.fillText("02 · 核心追问", 0, -56);
+    ctx.fillStyle = "#161B20"; ctx.font = '900 104px "Noto Serif SC", "STZhongsong", serif'; ctx.fillText("核心追问词？", 0, 46); ctx.restore();
+  }
+  if (t >= 1.27) {
+    const pHR = easeOutBack(inv(t, 1.28, 1.60));
+    ctx.save(); ctx.translate(fx2, 412 + (1 - pHR) * 48); ctx.globalAlpha = clamp(inv(t, 1.27, 1.36));
+    drawBrushStroke(-240, 58, 240, 48, inv(t, 1.38, 1.68), "rgba(29, 155, 128, 0.42)", 28);
+    ctx.fillStyle = "#147A64"; ctx.font = '800 30px "Bahnschrift", "Microsoft YaHei", sans-serif'; ctx.textAlign = "center"; ctx.fillText("02 · 破局关键", 0, -56);
+    ctx.fillStyle = "#161B20"; ctx.font = '900 108px "Noto Serif SC", "STZhongsong", serif'; ctx.fillText("核心结论词", 0, 46); ctx.restore();
+  }
+  ctx.restore();
+
+  // 4) Screen-locked editorial ink subtitles at y = 1458px (540px centered, canonical 02-v2 ladder)
+  for (let i = 0; i < CUES.length; i++) {
+    const [s, e, pre, hi, post] = CUES[i];
+    if (t >= s && t < e) {
+      ctx.save(); ctx.globalAlpha = Math.min(easeOutExpo((t - s) / 0.14), clamp((e - t) / 0.08));
+      ctx.font = '900 54px "Noto Serif SC", "STZhongsong", serif'; ctx.textBaseline = "middle"; ctx.textAlign = "left";
+      const wPre = ctx.measureText(pre).width, wHi = ctx.measureText(hi).width, wPost = ctx.measureText(post).width;
+      let x = 540 - (wPre + wHi + wPost) / 2; const y = 1458 + (1 - easeOutExpo((t - s) / 0.14)) * 14;
+      ctx.fillStyle = "#1A2128"; ctx.fillText(pre, x, y); x += wPre;
+      ctx.fillStyle = i === 0 ? "#DC452B" : "#127A64"; ctx.fillText(hi, x, y); x += wHi;
+      ctx.fillStyle = "#1A2128"; ctx.fillText(post, x, y); ctx.restore();
+    }
+  }
+}
+window.film = { ready, frame };
+</script>
+</body>
+</html>

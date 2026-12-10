@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1080, height=1920">
+<!--
+  01-v1 (G1 · 时奕聊AI经营) — 头部杂志撕纸拼贴风模板（无重影修复版）
+  核心防穿帮铁律：
+  1) 前景主讲人启用 cutout 并下移（top: 470px）留出上部英雄区时，底层严禁放轻模糊原人物视频（会出双头鬼影）！
+     必须改用干净暗墨质感纸纹演播室底板（scenes/studio-backdrop.html）或 Flow 生成的无人物干净空镜；
+  2) Flow Nano Banana 3 原生透明素材加工为白边手撕贴纸，置顶前景层 100% 零遮挡；
+  3) --of-cutout: 1 仅限用于关键 2–5s 冷开或高潮拍点。
+-->
+<style>
+  html, body { margin: 0; padding: 0; width: 1080px; height: 1920px; background: #101113; overflow: hidden; }
+  @keyframes cam-punch {
+    0%   { scale: 1.03; translate: 0px 14px; }
+    8%   { scale: 1.01; translate: 0px 0px; }
+    27%  { scale: 1.045; translate: -14px 4px; rotate: -0.7deg; }
+    33%  { scale: 1.025; translate: 4px -2px; rotate: 0.2deg; }
+    55%  { scale: 1.06; translate: 10px -8px; rotate: 0.8deg; }
+    61%  { scale: 1.03; translate: -4px 3px; rotate: -0.2deg; }
+    100% { scale: 1.05; translate: 0px -6px; rotate: 0deg; }
+  }
+  .spk-fg {
+    object-fit: cover;
+    --of-lut: url(looks/v1-crisp-contrast.cube);
+    --of-cutout: 1;
+    --of-cutout-mode: 1;
+    --of-cutout-edge: 0.28;
+    --of-cutout-shrink: 0.04;
+    --of-cutout-despill: 0.44;
+    --of-beauty-even: 0.22;
+    --of-beauty-eye-bright: 0.24;
+    --of-beauty-protect-glasses: 1;
+    filter: contrast(1.06) saturate(1.04) drop-shadow(0 18px 34px rgba(0,0,0,0.78));
+    animation: cam-punch var(--clip-length) cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+</style>
+</head>
+<body>
+  <!-- Track 1 (TOP): Zero-occlusion Front Torn-Paper Stickers + Paper-Rip Wipe + RGB Flash + Subtitles -->
+  <section id="front-fx">
+    <iframe id="fx-front" src="scenes/front-collage-subs.html#t=0,2.35" at="0.00"></iframe>
+  </section>
+
+  <!-- Track 2: Foreground Speaker Cutout seated cleanly lower (top: 470px -> open upper hero stage) -->
+  <section id="speaker-foreground">
+    <video id="spk-fg" class="spk-fg" src="assets/master-clip.mp4#t=0.00,2.35" at="0.00" volume="0"
+           style="left: 0px; top: 470px; width: 1080px; height: 1450px; object-position: 50.0% 22%;"></video>
+  </section>
+
+  <!-- Track 3: Behind-Speaker Giant Risograph Editorial Typography + Torn Kraft Banners -->
+  <section id="behind-collage">
+    <iframe id="collage-bg" src="scenes/behind-collage.html#t=0,2.35" at="0.00"></iframe>
+  </section>
+
+  <!-- Track 4 (BOTTOM): GHOST-FREE Dark Editorial Textured Paper Studio Backdrop (ZERO raw speaker video!) -->
+  <section id="main-stage">
+    <iframe id="bg-plate" src="scenes/studio-backdrop.html#t=0,2.35" at="0.00"></iframe>
+  </section>
+
+  <!-- Audio: Voice + 01-v1 Exclusive Paper/Marker/Mechanical Foley SFX -->
+  <section id="voice-track">
+    <audio id="vo" src="assets/voice-treated.m4a#t=0.00,2.35" at="0.00" volume="1.0" overrides='[{"fade":[0.02,0.04]}]'></audio>
+  </section>
+  <section id="sfx-paper">
+    <audio id="sp1" src="assets/paper-sheet-slide-1fb700.mp3#t=0,0.48" at="0.00" volume="0.46"></audio>
+    <audio id="sp2" src="assets/crisp-page-turn-fa1859.mp3#t=0,0.52" at="0.60" volume="0.48"></audio>
+    <audio id="sp3" src="assets/heavy-book-page-turn-dd35bb.mp3#t=0,0.60" at="1.24" volume="0.54"></audio>
+  </section>
+  <section id="sfx-accent">
+    <audio id="sa1" src="assets/id-card-tap-c6ce6d.mp3#t=0,0.35" at="0.14" volume="0.45"></audio>
+    <audio id="sa2" src="assets/whip-pan-whoosh-1ae2d3.mp3#t=0,0.46" at="0.58" volume="0.42"></audio>
+    <audio id="sa3" src="assets/mechanical-lock-click-5c7380.mp3#t=0,0.35" at="1.30" volume="0.52"></audio>
+  </section>
+  <section id="sfx-marker">
+    <audio id="sm1" src="assets/marker-strokes-on-paper-3f1f52.mp3#t=0,0.45" at="0.74" volume="0.44"></audio>
+    <audio id="sm2" src="assets/marker-strike-through-444e4f.mp3#t=0,0.48" at="1.38" volume="0.46"></audio>
+  </section>
+</body>
+</html>

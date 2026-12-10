@@ -16,8 +16,9 @@ Designed specifically for local Windows / macOS / Linux execution with ZERO thir
    - Verifies both PID liveness and OS process creation timestamp (`OpenProcess` + `GetProcessTimes` on
      Windows) so crashed/timed-out subagent locks are reclaimed automatically without PID-reuse hazards.
 3) Cross-slot & multi-episode atomic asset & Flow-workspace anti-collision ledgers (`.local/locks/`):
-   - `asset-claims.json`: atomically claims stock/Flow media IDs, URLs, cover frame timestamps, and
-     64-bit visual `dHash` values per `batch_id` so parallel subagents never pick duplicate B-roll.
+   - `asset-claims.json`: atomically claims stock/Flow media IDs, URLs, SHA-256 file hashes, cover
+     frame timestamps, and 64-bit visual `dHash` values per `batch_id` across `video`, `image`,
+     `bgm`, and `sfx` types so parallel/serial slots achieve 100% non-input zero reuse.
    - `flow-workspaces.json`: atomically binds each video/slot (`batch_id`, `slot_id`) to a unique
      Flow / Flow Music workspace ID and project URL (`1 video = 1 independent platform workspace`).
 """
@@ -472,6 +473,55 @@ def _claims_mutex(timeout_sec: float = 30.0) -> Iterator[None]:
         yield
 
 
+VISUAL_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".avif", ".bmp", ".mp4", ".webm", ".mov", ".mkv", ".ogv"}
+IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".avif", ".bmp"}
+VIDEO_EXTS = {".mp4", ".webm", ".mov", ".mkv", ".ogv"}
+AUDIO_EXTS = {".mp3", ".wav", ".m4a", ".ogg", ".flac", ".aac"}
+
+
+def compute_file_sha256(media_path: Path | None) -> str | None:
+    """Compute streamed SHA-256 hex digest for any media file."""
+    if media_path is None or not media_path.is_file():
+        return None
+    h = hashlib.sha256()
+    try:
+        with media_path.open("rb") as fh:
+            for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+                h.update(chunk)
+        return h.hexdigest()
+    except OSError:
+        return None
+
+
+def infer_asset_type(media_file: Path | None = None, explicit_type: str = "") -> str:
+    """Normalize asset type into canonical claim categories: image | video | sfx | bgm | cover | media."""
+    t = (explicit_type or "").strip().lower()
+    if t in {"image", "ai_image", "flow_image", "stock_image", "news_image", "prop", "sticker", "illustration"}:
+        return "image"
+    if t in {"video", "ai_video", "flow_video", "stock_video", "broll"}:
+        return "video"
+    if t in {"sfx", "foley", "sound_effect"}:
+        return "sfx"
+    if t in {"bgm", "ai_bgm", "flow_music", "music"}:
+        return "bgm"
+    if t in {"cover", "cover_frame"}:
+        return "cover"
+    if media_file is not None:
+        ext = media_file.suffix.lower()
+        norm_p = media_file.as_posix().lower()
+        if ext in IMAGE_EXTS:
+            return "image"
+        if ext in VIDEO_EXTS:
+            return "video"
+        if ext in AUDIO_EXTS:
+            if "/sfx/" in norm_p or media_file.name.lower().startswith("sfx"):
+                return "sfx"
+            if "bgm" in media_file.name.lower() or "flowmusic" in media_file.name.lower() or "/music/" in norm_p:
+                return "bgm"
+            return "sfx"
+    return "media"
+
+
 def compute_fast_dhash(media_path: Path, sample_t: float | None = None) -> str | None:
     """Compute 64-bit center-cropped dHash hex string using ffmpeg raw grayscale pipe."""
     if not media_path.is_file():
@@ -542,16 +592,21 @@ def is_asset_claimed(
     asset_id: str = "",
     url: str = "",
     title: str = "",
+    sha256: str = "",
+    asset_type: str = "",
 ) -> dict[str, Any] | None:
-    """Return conflicting claim dict if `asset_id`/`url`/`title` is already claimed in `batch_id`."""
+    """Return conflicting claim dict if `asset_id`/`url`/`title`/`sha256` is already claimed in `batch_id`."""
     key = _normalize_asset_key(asset_id=asset_id, url=url, title=title)
-    if not key or not batch_id:
+    sha_norm = (sha256 or "").strip().lower()
+    if (not key and not sha_norm) or not batch_id:
         return None
     batches = _load_claims_unlocked()
     for entry in batches.get(batch_id, []):
-        if entry.get("key") == key:
-            if slot_id and entry.get("slot") == slot_id:
-                continue
+        if slot_id and entry.get("slot") == slot_id:
+            continue
+        if key and entry.get("key") == key:
+            return entry
+        if sha_norm and str(entry.get("sha256") or "").strip().lower() == sha_norm:
             return entry
     return None
 
@@ -566,35 +621,67 @@ def claim_asset_entry(
     media_file: Path | None = None,
     sample_t: float | None = None,
     max_hamming: int = 10,
+    asset_type: str = "",
+    sha256: str = "",
 ) -> dict[str, Any]:
-    """Atomically check and register a visual asset or cover frame in `asset-claims.json`."""
+    """Atomically check and register a non-input asset (`video`/`image`/`bgm`/`sfx`/`cover`) in `asset-claims.json`.
+
+    Enforces strict cross-slot zero reuse across all asset types via canonical key, SHA-256 content hash,
+    and (for visual assets) 64-bit perceptual dHash. Same-slot multi-beat reuse is permitted for `sfx`,
+    `bgm`, and `image` props so one slot can reuse its own exclusive audio/characters across beats while
+    remaining 100% locked against every other slot.
+    """
+    norm_type = infer_asset_type(media_file=media_file, explicit_type=asset_type)
+    file_sha = (sha256 or "").strip().lower() or (compute_file_sha256(media_file) or "")
     key = _normalize_asset_key(asset_id=asset_id, url=url, title=title)
     if not key and media_file is not None:
-        key = f"file:{media_file.name.lower()}"
+        bn_low = media_file.name.lower()
+        if re.search(r"(?:-[0-9a-f]{6}\.[a-z0-9]{2,5}$|pixabay-\d+)", bn_low, re.I):
+            key = f"{norm_type}:file:{bn_low}"
+        elif file_sha:
+            key = f"{norm_type}:sha:{file_sha[:16]}"
+        else:
+            key = f"{norm_type}:file:{bn_low}"
 
     dhash_hex: str | None = None
-    if media_file is not None and media_file.is_file():
-        is_vid = media_file.suffix.lower() in {".mp4", ".webm", ".mov", ".mkv", ".ogv"}
-        eff_t = sample_t if sample_t is not None else (0.5 if is_vid else None)
-        dhash_hex = compute_fast_dhash(media_file, sample_t=eff_t)
+    if media_file is not None and media_file.is_file() and norm_type in {"video", "image", "cover", "media"}:
+        ext = media_file.suffix.lower()
+        if ext in VISUAL_EXTS:
+            is_vid = ext in VIDEO_EXTS
+            eff_t = sample_t if sample_t is not None else (0.5 if is_vid else None)
+            dhash_hex = compute_fast_dhash(media_file, sample_t=eff_t)
 
     with _claims_mutex():
         batches = _load_claims_unlocked()
         items = batches.setdefault(batch_id, [])
 
         for existing in items:
-            same_slot_shot = (
-                existing.get("slot") == slot_id
-                and shot_id
-                and existing.get("shot_id") == shot_id
-            )
+            same_slot = bool(slot_id) and existing.get("slot") == slot_id
+            same_slot_shot = same_slot and shot_id and existing.get("shot_id") == shot_id
             if same_slot_shot:
                 continue
+            # Within the SAME slot, allow reusing its own exclusive sfx/bgm/image across multiple beats
+            if same_slot and norm_type in {"sfx", "bgm", "image"}:
+                continue
+
             if key and existing.get("key") == key:
                 return {
                     "claimed": False,
                     "reason": "key_collision",
+                    "asset_type": norm_type,
                     "key": key,
+                    "sha256": file_sha or None,
+                    "dhash": dhash_hex,
+                    "conflict_with": existing,
+                }
+            ex_sha = str(existing.get("sha256") or "").strip().lower()
+            if file_sha and ex_sha and file_sha == ex_sha:
+                return {
+                    "claimed": False,
+                    "reason": f"sha256_collision({file_sha[:12]})",
+                    "asset_type": norm_type,
+                    "key": key,
+                    "sha256": file_sha,
                     "dhash": dhash_hex,
                     "conflict_with": existing,
                 }
@@ -605,16 +692,24 @@ def claim_asset_entry(
                     return {
                         "claimed": False,
                         "reason": f"dhash_collision(dist={dist}<={max_hamming})",
+                        "asset_type": norm_type,
                         "key": key,
+                        "sha256": file_sha or None,
                         "dhash": dhash_hex,
                         "hamming_dist": dist,
                         "conflict_with": existing,
                     }
 
-        # Remove prior entry for exact same (slot, shot_id) if re-registering a replacement
+        # Remove prior entry for exact same (slot, shot_id, asset_type) if re-registering a replacement
         if shot_id:
             items[:] = [
-                it for it in items if not (it.get("slot") == slot_id and it.get("shot_id") == shot_id)
+                it
+                for it in items
+                if not (
+                    it.get("slot") == slot_id
+                    and it.get("shot_id") == shot_id
+                    and (it.get("asset_type") or "media") == norm_type
+                )
             ]
 
         rec = {
@@ -622,9 +717,11 @@ def claim_asset_entry(
             "batch_id": batch_id,
             "slot": slot_id,
             "shot_id": shot_id,
+            "asset_type": norm_type,
             "key": key,
             "url": url,
             "file": rel_to_root(media_file) if media_file else None,
+            "sha256": file_sha or None,
             "dhash": dhash_hex,
         }
         items.append(rec)
@@ -884,6 +981,7 @@ def cmd_exec(args: argparse.Namespace) -> int:
 def cmd_claim_asset(args: argparse.Namespace) -> int:
     media_p = Path(args.file) if args.file else None
     batch_id, slot_id = infer_batch_and_slot(media_p, explicit_batch=args.batch_id, explicit_slot=args.slot)
+    explicit_type = "" if getattr(args, "asset_type", "auto") == "auto" else args.asset_type
     res = claim_asset_entry(
         batch_id=batch_id,
         slot_id=slot_id,
@@ -894,6 +992,8 @@ def cmd_claim_asset(args: argparse.Namespace) -> int:
         media_file=media_p,
         sample_t=args.sample_t,
         max_hamming=args.max_hamming,
+        asset_type=explicit_type,
+        sha256=getattr(args, "sha256", ""),
     )
     print(json.dumps(res, ensure_ascii=False, indent=2))
     return 0 if res.get("claimed") else 3
@@ -954,14 +1054,21 @@ def main() -> int:
     p_ex.add_argument("exec_args", nargs=argparse.REMAINDER, help="`--` 后接完整命令与参数")
     p_ex.set_defaults(func=cmd_exec)
 
-    p_cl = sub.add_parser("claim-asset", help="原子校验并认领素材 ID / URL / 64-bit dHash，撞车返回退出码 3")
+    p_cl = sub.add_parser("claim-asset", help="原子校验并认领非输入资产(video/image/bgm/sfx/cover) ID / URL / SHA-256 / 64-bit dHash，撞车返回退出码 3")
     p_cl.add_argument("--batch-id", default="")
     p_cl.add_argument("--slot", default="")
     p_cl.add_argument("--shot", default="")
+    p_cl.add_argument(
+        "--asset-type",
+        choices=["auto", "image", "video", "sfx", "bgm", "cover", "media"],
+        default="auto",
+        help="资产类别（支持 image / video / sfx / bgm / cover，默认按路径与扩展名自动推断）",
+    )
     p_cl.add_argument("--asset-id", default="")
     p_cl.add_argument("--url", default="")
     p_cl.add_argument("--title", default="")
     p_cl.add_argument("--file", default="")
+    p_cl.add_argument("--sha256", default="", help="可选显式 SHA-256 摘要（传入 --file 时自动计算）")
     p_cl.add_argument("--sample-t", type=float, default=None)
     p_cl.add_argument("--max-hamming", type=int, default=10)
     p_cl.set_defaults(func=cmd_claim_asset)
