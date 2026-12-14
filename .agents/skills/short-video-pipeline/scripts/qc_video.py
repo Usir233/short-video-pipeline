@@ -184,6 +184,7 @@ MANUAL_AI_TEXT_DECL_RE = re.compile(
 
 DOUYIN_SELF_SLOGAN_TAGS = {"辰奕", "用ai重构经营", "让企业持续增长"}
 REQUIRED_FIXED_TAG = "CAIO"
+SHORT_CLIP_MAX_SEC = 60.0
 
 STYLE_ASL_THRESHOLDS = {
     "master": 7.5,  # G0 跨境AI十亿增长局 (S01 商业旗舰纪实)
@@ -4525,9 +4526,10 @@ def audit_film_dir(
                     hard_failures.append(
                         f"v4(S04 竖屏银幕散文电影) 单镜时长超限：最长有效镜头 {max_shot:.2f}s > 6.5s 硬上限"
                     )
-                if duration >= 30.0 and eff_shot_count < 8:
+                min_v4_shots = 8 if duration >= 36.0 else (6 if duration >= 24.0 else 4)
+                if duration >= 24.0 and eff_shot_count < min_v4_shots:
                     hard_failures.append(
-                        f"v4(S04 竖屏银幕散文电影) 镜头密度不足：全长 {duration:.1f}s 仅 {eff_shot_count} 个有效镜头(< 8 镜下限)"
+                        f"v4(S04 竖屏银幕散文电影) 镜头密度不足：全长 {duration:.1f}s 仅 {eff_shot_count} 个有效镜头(< {min_v4_shots} 镜下限)"
                     )
 
             fake_mid_cuts: list[str] = []
@@ -4666,13 +4668,17 @@ def audit_film_dir(
                     hard_failures.append(
                         "v4(S04 竖屏银幕散文电影) 缺失标志性 `L4` 三联画胶片格构图：全片必须包含 >=1 幕三格同步胶片三联画(如 triptych-top / main-stage / triptych-bot 三轨并置)"
                     )
-                if duration >= 30.0 and "PF3_CUTOUT" not in distinct_topos:
+                if duration >= 36.0 and "PF3_CUTOUT" not in distinct_topos:
                     hard_failures.append(
                         "v4(S04 竖屏银幕散文电影) 缺失 `PF3` 同源虚化底光学浅景深人像高潮镜"
                     )
-                if duration >= 30.0 and "L5_STAGE" not in distinct_topos:
+                if duration >= 36.0 and "L5_STAGE" not in distinct_topos:
                     hard_failures.append(
                         "v4(S04 竖屏银幕散文电影) 缺失 `L5-LightField` 黑曜石纯 `<canvas>` 空间光影隐喻动效镜：严禁全片仅靠窄条视频加小字充数"
+                    )
+                if 24.0 <= duration < 36.0 and ("PF3_CUTOUT" not in distinct_topos and "L5_STAGE" not in distinct_topos):
+                    hard_failures.append(
+                        "v4(S04 短素材竖屏银幕散文电影) 缺失核心光学/光影亮点：24-36s 短片须至少包含 `PF3` 浅景深人像镜或 `L5-LightField` 纯 `<canvas>` 暗金光影隐喻镜之一"
                     )
                 if (l6_total_sec / max(1.0, duration)) > 0.32:
                     hard_failures.append(
@@ -5615,9 +5621,11 @@ def audit_film_dir(
                 f"Google Flow / Flow Music 素材缺少独立工作空间标识：{', '.join(flow_ai_meta['flow_entries_missing_workspace'][:5])} —— "
                 "请先执行 `fetch_asset.py flow-init --materials <materials目录>` 并在 `register` 时绑定 `--flow-workspace`（1 视频 = 1 独立平台工作空间）"
             )
-        if flow_ai_meta["ai_video_count"] > 4:
+        max_ai_vid_rec = 3 if (0.0 < duration <= 36.0) else 4
+        if flow_ai_meta["ai_video_count"] > max_ai_vid_rec:
+            rec_range = "1-3" if max_ai_vid_rec == 3 else "2-4"
             warnings.append(
-                f"单支视频 Flow AI 生成视频片段数={flow_ai_meta['ai_video_count']} 超过推荐上限 2-4 段，建议控制节奏并与口播/代码图解交替搭配"
+                f"单支视频 Flow AI 生成视频片段数={flow_ai_meta['ai_video_count']} 超过推荐上限 {rec_range} 段，建议控制节奏并与口播/代码图解交替搭配"
             )
 
         # Run B-roll video YAVG/scdet/stability/double-motion & 64-bit dHash checks in parallel (4 threads)
@@ -7841,8 +7849,10 @@ def cmd_select_cover_frames(args: argparse.Namespace) -> int:
 
     qualified.sort(key=lambda x: -x["rank_score"])
     want_n = max(6, int(args.count))
+    is_short_clip = 0.0 < dur <= SHORT_CLIP_MAX_SEC
+    gap_steps = (0.9, 0.55, 0.35) if is_short_clip else (1.4, 0.9, 0.55)
     picked: list[dict[str, Any]] = []
-    for min_gap in (1.4, 0.9, 0.55):
+    for min_gap in gap_steps:
         for cand in qualified:
             if len(picked) >= want_n:
                 break
@@ -7947,6 +7957,8 @@ def cmd_select_cover_frames(args: argparse.Namespace) -> int:
         slots_order = ["master", "v1", "v2", "v3", "v4"]
         used_ts: list[float] = []
         use_counts: dict[float, int] = {}
+        cross_gap = 0.50 if is_short_clip else 1.1
+        slot_gap = 1.00 if is_short_clip else 2.4
         # Round-robin across slots so all 5 slots get top-tier frontal faces with zero same-platform reuse!
         for p_idx, plat in enumerate(plats):
             plat_used_ts: list[float] = []
@@ -7957,8 +7969,8 @@ def cmd_select_cover_frames(args: argparse.Namespace) -> int:
                     (
                         c
                         for c in passed_pool
-                        if all(abs(c["t"] - ut) >= 1.1 for ut in used_ts)
-                        and all(abs(c["t"] - st) >= 2.4 for st in slot_ts)
+                        if all(abs(c["t"] - ut) >= cross_gap for ut in used_ts)
+                        and all(abs(c["t"] - st) >= slot_gap for st in slot_ts)
                     ),
                     None,
                 )
@@ -8005,6 +8017,7 @@ def cmd_select_cover_frames(args: argparse.Namespace) -> int:
     pool_report = {
         "video": rel_path(video_p),
         "duration_sec": round(dur, 2),
+        "short_clip_spacing_applied": is_short_clip,
         "scanned_frames": len(raw_evals),
         "has_frontal_turns": has_frontal_turns,
         "cheek_sym_p75": round(p75_sym, 3),
@@ -8701,10 +8714,80 @@ def _collect_slot_non_input_assets(
     return out_records
 
 
+def _resolve_master_source_duration(run_dir: Path) -> float | None:
+    """Resolve primary source clip duration (seconds) for Entry E short-clip mode detection."""
+    manifest_p = run_dir / "master-assets" / "manifest.json"
+    if manifest_p.is_file():
+        try:
+            mdata = json.loads(manifest_p.read_text(encoding="utf-8"))
+            merged_raw = mdata.get("merged_clip")
+            if isinstance(merged_raw, str) and merged_raw.strip():
+                mp = _resolve_workspace_path(merged_raw, run_dir)
+                if mp is not None and mp.is_file():
+                    md = float(ffprobe_json(mp).get("format", {}).get("duration", 0) or 0)
+                    if md > 0:
+                        return round(md, 2)
+            clips = mdata.get("clips")
+            if isinstance(clips, list) and clips:
+                durs: list[float] = []
+                for c in clips:
+                    if not isinstance(c, dict):
+                        continue
+                    cd = float(c.get("duration_sec") or 0.0)
+                    if cd <= 0 and isinstance(c.get("path"), str):
+                        cp = _resolve_workspace_path(c["path"], run_dir)
+                        if cp is not None and cp.is_file():
+                            cd = float(ffprobe_json(cp).get("format", {}).get("duration", 0) or 0)
+                    if cd > 0:
+                        durs.append(cd)
+                if durs:
+                    return round(sum(durs), 2)
+        except Exception:
+            pass
+    plan_p = run_dir / "master" / "script" / "master-plan.json"
+    if plan_p.is_file():
+        try:
+            pdata = json.loads(plan_p.read_text(encoding="utf-8"))
+            for k in ("source_duration_sec", "master_source_duration_sec"):
+                v = pdata.get(k)
+                if v is not None and float(v) > 0:
+                    return round(float(v), 2)
+        except Exception:
+            pass
+    return None
+
+
+def _resolve_split_strategy(run_dir: Path) -> str | None:
+    plan_p = run_dir / "master" / "script" / "master-plan.json"
+    if plan_p.is_file():
+        try:
+            pdata = json.loads(plan_p.read_text(encoding="utf-8"))
+            sv = pdata.get("split_strategy")
+            if isinstance(sv, str) and sv.strip():
+                return sv.strip()
+        except Exception:
+            pass
+    return None
+
+
+def _union_intervals_sec(intervals: list[tuple[float, float]]) -> float:
+    clean = sorted((max(0.0, a), max(0.0, b)) for a, b in intervals if b > a)
+    if not clean:
+        return 0.0
+    merged: list[list[float]] = [[clean[0][0], clean[0][1]]]
+    for s0, e0 in clean[1:]:
+        if s0 <= merged[-1][1] + 0.05:
+            merged[-1][1] = max(merged[-1][1], e0)
+        else:
+            merged.append([s0, e0])
+    return round(sum(e - s for s, e in merged), 2)
+
+
 def extract_slot_fingerprint(
     slot_name: str,
     slot_dir: Path,
     shared_allowlist: dict[str, set[str]] | None = None,
+    master_source_dur: float | None = None,
 ) -> dict[str, Any]:
     film_dir = slot_dir / "film"
     film_html = film_dir / "film.html"
@@ -8738,6 +8821,17 @@ def extract_slot_fingerprint(
         "pip_ratio": 0.0,
         "speaker_presence_ratio": 0.0,
         "max_uncovered_iframe_sec": 0.0,
+        "voice_source_covered_sec": 0.0,
+        "opening_profile": {
+            "first_voice_at": None,
+            "first_voice_t_in": None,
+            "first_main_kind": None,
+            "first_main_src": None,
+            "has_opening_overlay": False,
+            "has_opening_cutout": False,
+            "has_opening_pip": False,
+            "opening_archetype": "unknown",
+        },
         "broll_dhashes": {},
         "non_input_assets": [],
         "flow_ai_meta": _collect_slot_flow_and_ai_meta(film_dir),
@@ -8937,6 +9031,149 @@ def extract_slot_fingerprint(
                     max_gap = max(max_gap, u1 - u0)
             fp["max_uncovered_iframe_sec"] = round(max_gap, 2)
 
+        # Compute voice source coverage & 0..3.5s opening profile (for <=60s short-clip hook-swap audit)
+        voice_sec_m = re.search(
+            r'<section[^>]*id=["\']voice-track["\'][^>]*>(.*?)</section>', htxt, re.I | re.S
+        )
+        voice_audio_c = parse_audio_tags_in_section(voice_sec_m.group(1)) if voice_sec_m else []
+        voice_src_intervals: list[tuple[float, float]] = []
+        voice_timed_starts: list[tuple[float, float]] = []
+        for ac in voice_audio_c:
+            t0 = float(ac.get("t_in") or 0.0)
+            t1 = ac.get("t_out")
+            if t1 is None:
+                if ac.get("dur") is not None:
+                    t1 = t0 + float(ac["dur"])
+                else:
+                    af = film_dir / ac["base_src"]
+                    adur_f = 0.0
+                    if af.is_file():
+                        try:
+                            adur_f = float(ffprobe_json(af).get("format", {}).get("duration", 0) or 0)
+                        except Exception:
+                            adur_f = 0.0
+                    if adur_f <= 0.0:
+                        adur_f = float(master_source_dur or dur or 0.0)
+                    t1 = max(t0, adur_f)
+            if t1 is not None and float(t1) > t0:
+                voice_src_intervals.append((t0, float(t1)))
+            voice_timed_starts.append((float(ac.get("at") or 0.0), t0))
+
+        if not voice_src_intervals:
+            for c_sp in main_c + pip_c:
+                c_bn_sp = Path(c_sp["base_src"]).name.lower()
+                if c_sp["tag"] == "video" and c_bn_sp in speaker_vids:
+                    t0 = float(c_sp.get("t_in") or 0.0)
+                    t1 = c_sp.get("t_out")
+                    if t1 is None and c_sp.get("dur") is not None:
+                        t1 = t0 + float(c_sp["dur"])
+                    if t1 is not None and float(t1) > t0:
+                        voice_src_intervals.append((t0, float(t1)))
+                        voice_timed_starts.append((float(c_sp.get("at") or 0.0), t0))
+
+        fp["voice_source_covered_sec"] = _union_intervals_sec(voice_src_intervals)
+
+        first_voice_at: float | None = None
+        first_voice_t_in: float | None = None
+        if voice_timed_starts:
+            voice_timed_starts.sort(key=lambda x: x[0])
+            first_voice_at = round(voice_timed_starts[0][0], 2)
+            first_voice_t_in = round(voice_timed_starts[0][1], 2)
+
+        def _is_bg_bed_fp(clip_item: dict[str, Any]) -> bool:
+            if clip_item["tag"] != "video":
+                return False
+            m_css_b = ";".join(
+                [css_rules.get(cls, "") for cls in clip_item.get("classes", [])] + [clip_item.get("style", "")]
+            )
+            cls_str = " ".join(clip_item.get("classes", [])).lower()
+            id_str = str(clip_item.get("id") or "").lower()
+            return bool(
+                re.search(r"bokeh|blur-bed|bg-bed|backdrop", cls_str + " " + id_str)
+                or re.search(r"--fx-blur\s*:\s*(?:1[2-9]|[2-9]\d)px|filter\s*:[^;]*blur\(\s*(?:1[2-9]|[2-9]\d)px", m_css_b, re.I)
+            )
+
+        early_main = [c for c in sorted(main_c, key=lambda x: x["at"]) if c["at"] <= 0.45 and not _is_bg_bed_fp(c)]
+        if not early_main and main_c:
+            early_main = [sorted(main_c, key=lambda x: x["at"])[0]]
+        first_main_kind: str | None = None
+        first_main_src: str | None = None
+        if early_main:
+            fm_clip = early_main[0]
+            first_main_src = Path(fm_clip["base_src"]).name
+            if fm_clip["tag"] == "iframe":
+                first_main_kind = "iframe"
+            elif fm_clip["tag"] == "video":
+                fm_bn = first_main_src.lower()
+                fm_cred = slot_credits_by_name.get(fm_bn) or {}
+                is_fm_spk = (
+                    str(fm_cred.get("type") or "").strip().lower() not in NON_INPUT_EXPLICIT_TYPES
+                    and (
+                        fm_bn in speaker_vids
+                        or (SPEAKER_VID_NAME_RE.search(fm_bn) and not NON_INPUT_BROLL_NAME_RE.search(fm_bn))
+                    )
+                )
+                first_main_kind = "speaker_video" if is_fm_spk else "broll_video"
+            else:
+                first_main_kind = fm_clip["tag"]
+
+        ov_m_fp = re.search(r'<section[^>]*id=["\']overlays["\'][^>]*>(.*?)</section>', htxt, re.I | re.S)
+        ov_c_fp = parse_clips_in_section(ov_m_fp.group(1)) if ov_m_fp else []
+        has_opening_overlay = any(
+            oc["at"] <= 2.2
+            and not re.search(r"(?:brand-badge|masthead|ip-badge|watermark|logo-badge|subtitles)", Path(oc["base_src"]).name, re.I)
+            for oc in ov_c_fp
+        )
+        has_opening_pip = any(pc["at"] <= 1.2 for pc in pip_c)
+        cut_m_fp = re.search(r'<section[^>]*id=["\'][^"\']*cutout[^"\']*["\'][^>]*>(.*?)</section>', htxt, re.I | re.S)
+        cut_c_fp = parse_clips_in_section(cut_m_fp.group(1)) if cut_m_fp else []
+        has_opening_cutout = any(cc["at"] <= 1.2 for cc in cut_c_fp) or (
+            bool(early_main)
+            and bool(
+                re.search(
+                    r"--of-cutout\s*:\s*1\b",
+                    ";".join(
+                        [css_rules.get(cls, "") for cls in early_main[0].get("classes", [])]
+                        + [early_main[0].get("style", "")]
+                    ),
+                )
+            )
+        )
+
+        if first_voice_t_in is not None and first_voice_t_in >= 3.5:
+            opening_arch = "inverted_hook_H1"
+        elif first_main_kind == "broll_video":
+            opening_arch = "broll_cold_open_H6"
+        elif first_voice_at is not None and first_voice_at >= 0.8:
+            opening_arch = "visual_pre_intro"
+        elif first_main_kind == "iframe":
+            if has_opening_pip:
+                opening_arch = "visual_stage_with_pip"
+            elif has_opening_cutout:
+                opening_arch = "visual_stage_with_cutout"
+            else:
+                opening_arch = "visual_stage_fullscreen"
+        elif first_main_kind == "speaker_video":
+            if has_opening_cutout:
+                opening_arch = "speaker_cutout_hook"
+            elif has_opening_overlay:
+                opening_arch = "speaker_overlay_hook"
+            else:
+                opening_arch = "plain_speaker_lead"
+        else:
+            opening_arch = first_main_kind or "unknown"
+
+        fp["opening_profile"] = {
+            "first_voice_at": first_voice_at,
+            "first_voice_t_in": first_voice_t_in,
+            "first_main_kind": first_main_kind,
+            "first_main_src": first_main_src,
+            "has_opening_overlay": has_opening_overlay,
+            "has_opening_cutout": has_opening_cutout,
+            "has_opening_pip": has_opening_pip,
+            "opening_archetype": opening_arch,
+        }
+
     scenes_dir = film_dir / "scenes"
     if scenes_dir.is_dir():
         for sf in sorted(scenes_dir.glob("*.html")):
@@ -9000,8 +9237,16 @@ def cmd_audit_matrix(args: argparse.Namespace) -> int:
     hard_failures: list[str] = []
     warnings: list[str] = []
     shared_allowlist = _collect_shared_input_allowlist(run_dir)
+    master_source_dur = _resolve_master_source_duration(run_dir)
+    split_strategy = _resolve_split_strategy(run_dir)
     fingerprints = [
-        extract_slot_fingerprint(name, sdir, shared_allowlist=shared_allowlist) for name, sdir in slot_dirs
+        extract_slot_fingerprint(
+            name,
+            sdir,
+            shared_allowlist=shared_allowlist,
+            master_source_dur=master_source_dur,
+        )
+        for name, sdir in slot_dirs
     ]
 
     # 0. Fixed 5-slot (G0-G4: master, v1, v2, v3, v4) exact completeness check
@@ -9200,6 +9445,66 @@ def cmd_audit_matrix(args: argparse.Namespace) -> int:
                     f"真人出镜头像缺失违规(Module 2 铁律)：槽位 `{fp['slot']}` 存在连续 {fp['max_uncovered_iframe_sec']:.1f}s(>3.5s) 全屏插画/剧场/图解场景未挂载实时口播实拍头像(`#speaker-pip`)！"
                 )
 
+    # 4.8. Short-clip (<= 60s) Preserve-Duration & Hook-Swap Mode Hard Gate
+    short_clip_active = (
+        master_source_dur is not None
+        and 8.0 <= master_source_dur <= SHORT_CLIP_MAX_SEC
+        and split_strategy != "force_split_4"
+    )
+    short_clip_meta: dict[str, Any] = {
+        "enabled": short_clip_active,
+        "threshold_sec": SHORT_CLIP_MAX_SEC,
+        "master_source_duration_sec": master_source_dur,
+        "split_strategy": split_strategy,
+        "slot_openings": {
+            fp["slot"]: (fp.get("opening_profile") or {}).get("opening_archetype", "unknown")
+            for fp in fingerprints
+        },
+        "distinct_opening_archetypes": sorted(
+            {
+                str((fp.get("opening_profile") or {}).get("opening_archetype", "unknown"))
+                for fp in fingerprints
+                if (fp.get("opening_profile") or {}).get("opening_archetype") not in (None, "unknown")
+            }
+        ),
+    }
+    if short_clip_active and master_source_dur is not None:
+        min_allow_dur = round(max(6.0, master_source_dur - 1.5), 2)
+        max_allow_dur = round(master_source_dur + 5.5, 2)
+        for fp in fingerprints:
+            s_dur = float(fp.get("duration_sec") or 0.0)
+            v_cov = float(fp.get("voice_source_covered_sec") or 0.0)
+            if s_dur > 0.0 and s_dur < min_allow_dur:
+                hard_failures.append(
+                    f"短素材保长换头违规 [源片 {master_source_dur:.1f}s <= {SHORT_CLIP_MAX_SEC:.0f}s]：槽位 `{fp['slot']}` 成片时长被裁短至 {s_dur:.1f}s(< {min_allow_dur:.1f}s)，"
+                    "<=60s 短素材严禁再从原片正文裁切缩水，须完整保留原片口播并仅调换开头方式"
+                )
+            elif s_dur > max_allow_dur:
+                hard_failures.append(
+                    f"短素材保长换头超长注水违规 [源片 {master_source_dur:.1f}s]：槽位 `{fp['slot']}` 成片拉长至 {s_dur:.1f}s(> {max_allow_dur:.1f}s)，"
+                    "混合换头片头请控制在 2-3.5s 内，避免注水空镜拉偏原片节奏"
+                )
+            if v_cov > 0.0 and (master_source_dur - v_cov) > 2.5 and (v_cov / master_source_dur) < 0.85:
+                hard_failures.append(
+                    f"短素材正文口播漏切违规 [源片 {master_source_dur:.1f}s]：槽位 `{fp['slot']}` 仅保留原片口播 {v_cov:.1f}s({v_cov/master_source_dur:.0%} < 85%)，"
+                    "<=60s 短素材必须完整保留全部有效口播正文（仅允许轻修首尾纯静音冷场）"
+                )
+        distinct_openings = short_clip_meta["distinct_opening_archetypes"]
+        plain_openings = [
+            fp["slot"]
+            for fp in fingerprints
+            if (fp.get("opening_profile") or {}).get("opening_archetype") == "plain_speaker_lead"
+        ]
+        if len(fingerprints) >= 5 and len(distinct_openings) < 3:
+            hard_failures.append(
+                f"短素材跨 5 片开头方式同质违规：5 槽仅出现 {len(distinct_openings)} 种开场结构({distinct_openings}，< 3 种下限)，"
+                "须采用混合换头拉开前 3-4 秒差异（如 00 顺播旗舰 + v1 H1 金句倒置 + v2 2.5D 暖纸剧场覆头 + v3 H5 误区打碎 + v4 H6 4K 隐喻空镜冷开）"
+            )
+        if len(fingerprints) >= 5 and len(plain_openings) > 2:
+            hard_failures.append(
+                f"短素材多槽裸顺播雷同违规：{len(plain_openings)}/5 槽({', '.join(plain_openings)})均以无包装纯口播开场，须在各槽前 3s 执行差异化混合换头"
+            )
+
     # 5. Pacing & visual-mode separation check
     v1_fp = next((f for f in fingerprints if f["canonical_slot"] == "v1"), None)
     v2_fp = next((f for f in fingerprints if f["canonical_slot"] == "v2"), None)
@@ -9381,6 +9686,7 @@ def cmd_audit_matrix(args: argparse.Namespace) -> int:
     report = {
         "run_dir": rel_path(run_dir),
         "slot_count": len(fingerprints),
+        "short_clip_mode": short_clip_meta,
         "matrix_cover_faces_sheet": matrix_faces_rel,
         "fingerprints": fingerprints,
         "hard_failures": hard_failures,
