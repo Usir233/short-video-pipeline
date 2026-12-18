@@ -1,6 +1,12 @@
 # 短视频流水线工作区
 
-这个工作区只做一件事：按固定流程做竖屏短视频（统一只制作 `1080×1920` 竖版视频，不制作横版；画面内人物［成片 `.mp4` 实测 3D FaceMesh 眉心对齐 `50.0% ± 4.8%`］、配套图文、顶部居中刊头微标与全系字幕严格按 `540px` 中轴线执行**双侧等距对称水平居中**［`left_margin == right_margin`，`|cx - 540px| ≤ 6px`、字幕 `≤ 4px`；上半屏 `y < 850px` `left = right ≥ 84px`、下半屏 `y ≥ 850px` 双侧同步等距内缩 `left = right ≥ 135px`，严禁单侧缩右边导致左紧右空，严禁在任何画面角落贴角标/水印］，独立图解/分屏组合在安全可视区垂直居中平衡，全屏口播二次缩放硬封顶 `≤1.06` 且近景大头原片自动降比切换 `3:4–4:5` 居中舒适中景防出框；三平台竖版封面精确尺寸固定为抖音 `1080×1920`、小红书 `1242×1660`、视频号 `1080×1440`，封面标题组在全图上部「顶边～人物头顶/框顶」留白区内水平+垂直双居中、禁句末裸标点左挤，且人像眉心同轴对准 `50%` 中线），并分发到抖音、小红书、视频号。本说明面向任何 agent。
+这个工作区只做一件事：按固定流程做竖屏短视频（统一只制作 `1080×1920` 竖版视频，不制作横版），并交付抖音、小红书、视频号手动发布。本说明面向任何 agent。
+
+> **当前默认标准：`v2_human_first`（单一真源配置见 `.agents/skills/short-video-pipeline/config/{accounts,platforms,compliance-lexicon}.json`，精简执行总纲见 `references/v2-human-first.md`）**：
+> - **第 `0.00s` 全出血真人优先 + 5 套底层渲染机制互异的轻量引擎**（`assets/engines/`：`doc-lens`、`ink-stroke`、`split-ledger`、`freeze-clash`、`film-halation`；彻底废除无人无声 PPT 前置片头、旧全屏暖纸 `02-v2`、184px 小圆头像、低模 3D 摆件、撕纸挡脸与僵硬 `540px` 居中窄笼）；
+> - **全出血口语化三平台封面**（抖音 `1080×1920`、小红书 `1242×1660`、视频号 `1080×1440`；去顶部 1/3 纯色切头栏与公司 IP 红头，自动避让 Face No-Fly Zone 与抖音 3:4 主页网格，局部对比度 `≥ 4.5:1`）；
+> - **批次错峰分配 + 按发布日期聚合交付**（`scripts/batch_allocator.py` 生成 `runs/batches/<batch_id>/batch-manifest.json` 与不可变 `delivery-vN/YYYY-MM-DD/G0..G4/`，同日零同源音频撞车；复用须满足冷却期 + 换引擎 + 改形式 + 补真实素材）；
+> - **默认关闭 Google Flow AI 视觉生成**（仅作按需 Opt-In，免背三平台「AI 生成」声明损 B2B 信任）、**保留 `#CAIO` 固定标签**、**取消强塞企业口号**，并在 `qc_video.py` / `qc_v2.py` 保留 `--qc-profile {v1_legacy, v2_human_first}` 双轨回滚能力。
 
 所有路径都是相对路径，相对本文件所在的目录。
 
@@ -41,7 +47,7 @@
 |---|---|---|
 | `AGENTS.md`、`CLAUDE.md` | 是 | 入口说明 |
 | `.ignore`、`.geminiignore`、`.cursorignore`、`.cursorindexingignore`、`.claude/settings.json` | 是 | 面向各 Agent（Antigravity / Codex / Claude Code / Cursor）的工作区忽略与索引提速配置，仅作用于本工作区 |
-| `.agents/skills/short-video-pipeline/` | 是 | 流程（`SKILL.md`，含双侧等距对称安全区、零角落徽标铁律及 Google Flow `Nano Banana 3` 原生透明分层 + `Veo 3.1 Quality 4K` / Flow Music `Lyria 3.5` 1视频=1工作空间串行生产规范）、参考规范（`references/`）、5 套离线校准 3D 调色 LUT（`assets/luts/*.cube`）、5 套电影/商业编辑部级正交视觉引擎与 101 条本地物理拟音互斥索引（`assets/motion-kit/`：`3d-keynote-kit`、`magazine-collage-kit`、`editorial-theater-kit` 含实时真人口播头像、`hardcut-clash-kit`、`cinema-essay-kit`、`sfx-style-index.json`）、环境/并发令牌桶/寻源/候选检视签收/Python GPU 钩子与合规声画质检脚本（`scripts/env.sh`、`scripts/rea-video-cli`、`scripts/svp_concurrency.py` 含 Windows 全域 Chromium/GPU 双池信号量 + `flow_browser` 单槽串行锁、PID 存活自愈、可用内存熔断、`asset-claims.json`［覆盖 `image`/`video`/`bgm`/`sfx` + SHA-256］与 `flow-workspaces.json` 原子防撞账本、`scripts/py_gpu_site/`、`fetch_trends.py`、`fetch_asset.py` 含 `flow-init`/`flow-ingest` 独立工作空间迁入、4 线程并发下载探针、`inspect-candidates` 与 `register` 跨槽防撞及 AI 来源签收、`qc_video.py` 含 `scan-compliance`/`prepare-voice --bleeps`/`normalize-sfx`/`build-bgm-bed`/`stabilize-broll`/`probe-speaker-focus` `≥1.5fps` 密集采样/`select-cover-frames` 离线 3D FaceMesh 正对镜头自然神态筛帧/`preflight-film` 全轨媒体框、`--of-cutout: 1` 防双头重影底板与 `#overlays`+内部 `<canvas>` `540px` 中轴预检/`audit-render` 含双侧对称准星叠图+`1fps` 横向 X 轴像素对称扫描+成片 `.mp4` 3D FaceMesh `50%` 眉心中轴门禁+`#CAIO` 唯一固定标签与 AI 素材 `native_declaration` 联动校验/`audit-matrix` 含跨 5 片非输入源全资产［图+视频+BGM+SFX］SHA-256 零复用硬门禁、真人出镜必带人物头像与 Flow 工作空间防串台门禁） |
+| `.agents/skills/short-video-pipeline/` | 是 | 流程（`SKILL.md`）、单一真源配置（`config/{accounts,platforms,compliance-lexicon}.json`）、精简总纲与参考规范（`references/v2-human-first.md` 及各专项规范）、5 套离线 3D LUT（`assets/luts/*.cube`）、**5 套 `v2_human_first` 轻量全出血真人引擎**（`assets/engines/{doc-lens,ink-stroke,split-ledger,freeze-clash,film-halation}` + `engine-core.js` + `subtitles-v2.html`）、脱敏实证库脚手架（`assets/proof-vault/`）、退役旧模板与 97 条本地拟音索引（`assets/motion-kit/`，供 `v1_legacy` 回滚）、以及调度与双轨质检脚本（`scripts/env.sh`、`scripts/batch_allocator.py`、`scripts/svp_concurrency.py`、`scripts/qc_v2.py`、`scripts/qc_video.py`、`scripts/fetch_trends.py`、`scripts/fetch_asset.py`） |
 | `.agents/skills.json`、`.agents/skills/@user_2a9d366c/` | 是 | 工作区技能挂载清单与 SkillHub 前置三平台寻源技能（`douyin`、`maxhub-xhs`、`wechat`；仅限前置找热点/选题/选素材独立使用，与后段做片发布硬隔离） |
 | `assets/brand/` | 是 | 品牌通用静态素材（透明底品牌 Logo `logo.png`） |
 | `package.json` | 是 | 声明 OpenFilm 与 `three`（Three.js 3D 空间流 WebGL2 引擎）本地隔离依赖，版本均为 `latest` |
@@ -55,6 +61,7 @@
 
 参考文件：
 
+- **`references/v2-human-first.md`**（**首选必读**）：`v2_human_first` 单一操作总纲（5 套轻量全出血引擎、全出血口语化封面、批次错峰分配与按日聚合交付、默认关 Flow、保留 `#CAIO`、无客户案例下的合规转化承接、双轨 `--qc-profile v2_human_first` 客观安全气囊与 `audit-batch`）
 - `references/repos.md`：配套仓库及其自带文档/Skill 的相对路径索引（不再手抄上游用法与版本号）
 - `references/sourcing.md`：国内外热点矩阵、三平台数据技能（`douyin` / `maxhub-xhs` / `wechat`）受控双向衔接（独立调研不自动做片；已有原素材 E0 轻量反查 2–4 次匹配强相关热点词；先定热点自动出《热点人工录制与素材对齐简报》）、对标爆款「找—筛—拆」4 维筛选（近 7–30 天、`≥5×` 低粉爆款比/干货赞藏比 `≥0.8`、评论区未解盲区超越）、5 类镜头素材寻源（**配乐优先 Google Flow Music `Lyria 3.5` `https://www.flowmusic.app/`，B-roll 视频［`Veo 3.1 Quality 4K`，常规长片 `2–4` 段、`≤ 60s` 短素材弹性 `1–3` 段］与原生真 Alpha 透明分层商业道具/角色图［`Nano Banana 3` 导出 2K 透明 PNG］优先 Google Flow `https://flow.google.com/`，物理拟音按 `sfx-style-index.json` 101 条互斥抽取并可由 Flow/Flow Music 补齐缺口，超时/受限无缝降级 Pixabay/OpenFilm，真实新闻与代码数据图解保持实抓/原生动效**）、**「1 支成片 = 1 个独立平台工作空间（`flow-init` / `flow-ingest` + 侧边栏浏览器串行队列）」防串台铁律**、跨平台商用曲库版权红线（禁扒站内流行歌跨发）、本地 4 线程并发拉取与 `asset-claims.json`（覆盖 `image`/`video`/`bgm`/`sfx` + SHA-256）/`flow-workspaces.json` 跨槽原子防撞、素材「候选暂存 → 六维制作要求核验 → 实名签收」强制门禁
 - `references/setup.md`：新环境的安装步骤、已有环境的更新步骤

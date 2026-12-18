@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1080, height=1920">
+<title>doc-lens · CSS 3D Optical Depth Slate</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; width: 1080px; height: 1920px;
+    background: transparent; overflow: hidden;
+    font-family: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+  #stage {
+    position: absolute; inset: 0;
+    perspective: 1150px;
+    pointer-events: none;
+  }
+  #slate {
+    position: absolute;
+    left: 64px;
+    top: 230px;
+    width: 680px;
+    padding: 24px 30px;
+    background: linear-gradient(135deg, rgba(11, 16, 24, 0.84), rgba(16, 24, 36, 0.72));
+    border-top: 2px solid rgba(245, 184, 46, 0.92);
+    border-right: 1px solid rgba(255, 255, 255, 0.14);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    border-left: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: 0 22px 48px rgba(0, 0, 0, 0.45);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    transform-origin: left center;
+    opacity: 0;
+  }
+  .kicker {
+    font-size: 22px; font-weight: 600; letter-spacing: 2px;
+    color: #F5B82E; margin-bottom: 8px;
+  }
+  .metric-row {
+    display: flex; align-items: baseline; gap: 16px;
+  }
+  .metric {
+    font-family: "Bahnschrift", "DIN Alternate", "Noto Sans SC", sans-serif;
+    font-variant-numeric: tabular-nums;
+    font-size: 62px; font-weight: 800; line-height: 1.05;
+    color: #FAF6EC;
+  }
+  .label {
+    font-family: "Noto Serif SC", "STZhongsong", serif;
+    font-size: 38px; font-weight: 700; line-height: 1.22;
+    color: #F4F1E8;
+  }
+  .sub {
+    margin-top: 8px;
+    font-size: 24px; font-weight: 500; line-height: 1.35;
+    color: rgba(240, 236, 226, 0.84);
+  }
+  #series-bridge {
+    position: absolute;
+    left: 64px; top: 1180px; width: 820px;
+    padding: 20px 26px;
+    background: linear-gradient(90deg, rgba(10, 14, 20, 0.88), rgba(10, 14, 20, 0.56));
+    border-left: 4px solid #F5B82E;
+    opacity: 0;
+  }
+  .sb-tag { font-size: 22px; color: #F5B82E; font-weight: 700; letter-spacing: 1px; }
+  .sb-next { font-size: 32px; color: #FFFFFF; font-weight: 700; margin-top: 6px; line-height: 1.28; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="slate" data-qc-overlay="true">
+    <div class="kicker" id="kicker"></div>
+    <div class="metric-row">
+      <div class="metric" id="metric"></div>
+      <div class="label" id="label"></div>
+    </div>
+    <div class="sub" id="sub"></div>
+  </div>
+  <div id="series-bridge" data-qc-overlay="true">
+    <div class="sb-tag" id="sb-tag"></div>
+    <div class="sb-next" id="sb-next"></div>
+  </div>
+</div>
+<script src="../engine-core.js"></script>
+<script>
+(function () {
+  const cfg = SVPEngine.readConfig({
+    beats: [
+      { start: 0.4, end: 2.6, kicker: "老板真实账本", metric: "", label: "别让AI背死业绩", sub: "先算增量区间再定奖金", top: 230 }
+    ],
+    seriesBridge: null
+  });
+
+  const slate = document.getElementById('slate');
+  const kickerEl = document.getElementById('kicker');
+  const metricEl = document.getElementById('metric');
+  const labelEl = document.getElementById('label');
+  const subEl = document.getElementById('sub');
+  const sbEl = document.getElementById('series-bridge');
+  const sbTag = document.getElementById('sb-tag');
+  const sbNext = document.getElementById('sb-next');
+
+  window.film = {
+    ready: SVPEngine.waitAssetsReady(),
+    frame: function (t) {
+      let activeBeat = null;
+      let env = null;
+      for (let i = 0; i < (cfg.beats || []).length; i++) {
+        const b = cfg.beats[i];
+        const e = SVPEngine.windowEnvelope(t, b.start, b.end, 0.24, 0.20);
+        if (e.active) { activeBeat = b; env = e; break; }
+      }
+      if (activeBeat && env) {
+        slate.style.opacity = env.alpha.toFixed(4);
+        slate.style.top = (activeBeat.top || 230) + 'px';
+        const rotY = SVPEngine.lerp(16, 4.5, env.enter) - 1.2 * Math.sin((t - activeBeat.start) * 1.4);
+        const tx = SVPEngine.lerp(-28, 0, env.enter);
+        slate.style.transform = 'translate3d(' + tx.toFixed(2) + 'px,0,0) rotateY(' + rotY.toFixed(2) + 'deg) rotateX(1.5deg)';
+        kickerEl.textContent = activeBeat.kicker || '';
+        kickerEl.style.display = activeBeat.kicker ? 'block' : 'none';
+        metricEl.textContent = activeBeat.metric || '';
+        metricEl.style.display = activeBeat.metric ? 'block' : 'none';
+        labelEl.textContent = activeBeat.label || '';
+        subEl.textContent = activeBeat.sub || '';
+        subEl.style.display = activeBeat.sub ? 'block' : 'none';
+      } else {
+        slate.style.opacity = '0';
+      }
+
+      if (cfg.seriesBridge) {
+        const sb = cfg.seriesBridge;
+        const se = SVPEngine.windowEnvelope(t, sb.start, sb.end, 0.22, 0.18);
+        if (se.active) {
+          sbEl.style.opacity = se.alpha.toFixed(4);
+          sbEl.style.transform = 'translate3d(0,' + SVPEngine.lerp(16, 0, se.enter).toFixed(2) + 'px,0)';
+          sbTag.textContent = sb.tag || '专题连载';
+          sbNext.textContent = sb.next || '';
+        } else {
+          sbEl.style.opacity = '0';
+        }
+      } else {
+        sbEl.style.opacity = '0';
+      }
+    }
+  };
+})();
+</script>
+</body>
+</html>

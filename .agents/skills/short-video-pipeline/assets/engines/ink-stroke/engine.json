@@ -1,0 +1,23 @@
+{
+  "engine_id": "ink-stroke",
+  "account_group": "G1",
+  "ip_name": "时奕聊AI经营",
+  "rendering_mechanism": "svg_dynamic_freehand_ink_path",
+  "lut": "v1-crisp-contrast.cube",
+  "first_frame_mode": "full_bleed_speaker_0s",
+  "ai_visual_default": false,
+  "max_overlay_area_ratio": 0.18,
+  "speaker_scale_range": [1.00, 1.13],
+  "preferred_asl_sec": [2.8, 5.2],
+  "subtitle_grammar": {
+    "font_family": "\"Noto Sans SC\", \"Microsoft YaHei\", sans-serif",
+    "base_color": "#FFFFFF",
+    "highlight_color": "#FFE033",
+    "stroke_color": "#101216",
+    "anchor_top_px": 1370,
+    "emphasis_motion": "spring_pop"
+  },
+  "cover_style": "full_bleed_brush_punchline",
+  "allowed_transitions": ["hard_cut", "step_scale_cut"],
+  "forbidden_patterns": ["torn_paper_over_face", "fake_studio_cutout", "faceless_pre_intro", "top_third_solid_cover_slab"]
+}

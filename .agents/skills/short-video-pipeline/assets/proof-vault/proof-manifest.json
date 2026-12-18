@@ -1,0 +1,6 @@
+{
+  "schema_version": "2.0",
+  "status": "empty_zero_fabrication_fallback",
+  "fallback_policy": "When items is empty or no item matches current topic tags, engines MUST NOT fabricate fake client dashboards, fake ROI numbers, or AI-generated screenshots. Degrade cleanly to verified spoken-logic numeric comparisons, public tool/workflow screen captures, or pure full-bleed talking-head.",
+  "items": []
+}

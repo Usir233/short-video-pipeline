@@ -1,0 +1,22 @@
+{
+  "engine_id": "split-ledger",
+  "account_group": "G2",
+  "ip_name": "辰奕AI经营实战",
+  "rendering_mechanism": "transient_lower_third_numeric_ledger",
+  "lut": "v2-warm-paper.cube",
+  "first_frame_mode": "full_bleed_speaker_0s",
+  "ai_visual_default": false,
+  "max_overlay_area_ratio": 0.22,
+  "speaker_scale_range": [1.00, 1.10],
+  "preferred_asl_sec": [3.8, 6.8],
+  "subtitle_grammar": {
+    "font_family": "\"Noto Sans SC\", \"PingFang SC\", sans-serif",
+    "base_color": "#FAF6EE",
+    "highlight_color": "#E67E45",
+    "anchor_top_px": 1410,
+    "emphasis_motion": "clean_underline_sweep"
+  },
+  "cover_style": "full_bleed_editorial_ledger",
+  "allowed_transitions": ["hard_cut", "clean_dissolve_0.18s"],
+  "forbidden_patterns": ["fullscreen_warm_paper_theater", "tiny_184px_circle_pip", "six_box_html_table", "faceless_pre_intro", "top_third_solid_cover_slab"]
+}

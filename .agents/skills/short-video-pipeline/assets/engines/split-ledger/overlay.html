@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1080, height=1920">
+<title>split-ledger · Transient Numeric Comparison Ribbon</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; width: 1080px; height: 1920px;
+    background: transparent; overflow: hidden;
+    font-family: "Noto Sans SC", "PingFang SC", sans-serif;
+  }
+  #ledger {
+    position: absolute;
+    left: 60px; top: 1060px; width: 840px;
+    background: rgba(24, 21, 18, 0.86);
+    border-top: 2px solid #E67E45;
+    border-bottom: 1px solid rgba(250, 244, 232, 0.22);
+    padding: 20px 26px;
+    box-shadow: 0 18px 42px rgba(0, 0, 0, 0.48);
+    opacity: 0;
+  }
+  .ledger-head {
+    font-size: 22px; font-weight: 700; letter-spacing: 1px;
+    color: #E67E45; margin-bottom: 12px;
+  }
+  .cols {
+    display: grid; grid-template-columns: 1fr 1px 1fr; gap: 22px; align-items: start;
+  }
+  .divider {
+    background: rgba(250, 244, 232, 0.22); height: 100%; min-height: 76px;
+  }
+  .col-tag { font-size: 21px; color: rgba(246, 240, 228, 0.72); font-weight: 600; }
+  .col-val {
+    margin-top: 6px; font-size: 36px; font-weight: 800; line-height: 1.2;
+    color: #FAF6EE; font-variant-numeric: tabular-nums;
+  }
+  .col-right .col-val { color: #F5C26B; }
+  .col-note { margin-top: 6px; font-size: 21px; color: rgba(246, 240, 228, 0.82); }
+</style>
+</head>
+<body>
+<div id="ledger" data-qc-overlay="true">
+  <div class="ledger-head" id="l-head"></div>
+  <div class="cols">
+    <div class="col-left">
+      <div class="col-tag" id="l-tag"></div>
+      <div class="col-val" id="l-val"></div>
+      <div class="col-note" id="l-note"></div>
+    </div>
+    <div class="divider"></div>
+    <div class="col-right">
+      <div class="col-tag" id="r-tag"></div>
+      <div class="col-val" id="r-val"></div>
+      <div class="col-note" id="r-note"></div>
+    </div>
+  </div>
+</div>
+<script src="../engine-core.js"></script>
+<script>
+(function () {
+  const cfg = SVPEngine.readConfig({
+    beats: [
+      {
+        start: 6.0, end: 8.5, top: 1060,
+        head: "算清改造前后区间账",
+        leftTag: "改造前基线", leftVal: "3人盯Listing", leftNote: "固定人力与广告基数",
+        rightTag: "AI接入后", rightVal: "按增量回推奖金", rightNote: "上架效率 + 广告优化"
+      }
+    ]
+  });
+
+  const ledger = document.getElementById('ledger');
+  const ids = ['l-head', 'l-tag', 'l-val', 'l-note', 'r-tag', 'r-val', 'r-note'];
+  const els = {};
+  ids.forEach(function (id) { els[id] = document.getElementById(id); });
+
+  window.film = {
+    ready: SVPEngine.waitAssetsReady(),
+    frame: function (t) {
+      let active = null, env = null;
+      for (let i = 0; i < (cfg.beats || []).length; i++) {
+        const b = cfg.beats[i];
+        const e = SVPEngine.windowEnvelope(t, b.start, b.end, 0.24, 0.20);
+        if (e.active) { active = b; env = e; break; }
+      }
+      if (!active || !env) {
+        ledger.style.opacity = '0';
+        return;
+      }
+      ledger.style.top = (active.top || 1060) + 'px';
+      ledger.style.opacity = env.alpha.toFixed(4);
+      const ty = SVPEngine.lerp(24, 0, env.enter);
+      ledger.style.transform = 'translate3d(0,' + ty.toFixed(2) + 'px,0)';
+      els['l-head'].textContent = active.head || '';
+      els['l-tag'].textContent = active.leftTag || '';
+      els['l-val'].textContent = active.leftVal || '';
+      els['l-note'].textContent = active.leftNote || '';
+      els['r-tag'].textContent = active.rightTag || '';
+      els['r-val'].textContent = active.rightVal || '';
+      els['r-note'].textContent = active.rightNote || '';
+    }
+  };
+})();
+</script>
+</body>
+</html>

@@ -3079,19 +3079,38 @@ def inspect_behind_person_scene(scene_path: Path) -> dict[str, Any]:
     return info
 
 
+def _load_qc_v2():
+    script_dir = str(Path(__file__).resolve().parent)
+    if script_dir not in sys.path:
+        sys.path.insert(0, script_dir)
+    import qc_v2  # type: ignore
+    return qc_v2
+
+
 def detect_style_slot(video: Path, film_dir: Path | None, explicit: str | None) -> str:
     if explicit and explicit != "auto":
         return explicit
+    try:
+        meta = _load_qc_v2().find_job_meta(film_dir or video)
+        explicit_slot = str(meta.get("slot_id") or "").strip().lower()
+        if explicit_slot in {"master", "v1", "v2", "v3", "v4"}:
+            return explicit_slot
+        grp = str(meta.get("account_group") or "").strip().upper()
+        grp_map = {"G0": "master", "G1": "v1", "G2": "v2", "G3": "v3", "G4": "v4"}
+        if grp in grp_map:
+            return grp_map[grp]
+    except Exception:
+        pass
     hay = f"{video.as_posix()} {film_dir.as_posix() if film_dir else ''}".lower()
-    if "01-v1" in hay or "/v1-" in hay:
+    if "01-v1" in hay or "/v1-" in hay or "/g1-" in hay:
         return "v1"
-    if "02-v2" in hay or "/v2-" in hay:
+    if "02-v2" in hay or "/v2-" in hay or "/g2-" in hay:
         return "v2"
-    if "03-v3" in hay or "/v3-" in hay:
+    if "03-v3" in hay or "/v3-" in hay or "/g3-" in hay:
         return "v3"
-    if "04-v4" in hay or "/v4-" in hay:
+    if "04-v4" in hay or "/v4-" in hay or "/g4-" in hay:
         return "v4"
-    if "00-master" in hay or "/master/" in hay:
+    if "00-master" in hay or "/master/" in hay or "/g0-" in hay:
         return "master"
     return "default"
 
@@ -8117,8 +8136,20 @@ def cmd_preflight_film(args: argparse.Namespace) -> int:
     if not (film_dir / "film.html").is_file():
         print(f"error: film.html not found in {film_dir}", file=sys.stderr)
         return 1
-    duration = args.duration if args.duration else _infer_film_timeline_duration(film_dir)
     style_slot = detect_style_slot(film_dir / "preflight.mp4", film_dir, args.style)
+    qc_v2_mod = _load_qc_v2()
+    qc_profile = qc_v2_mod.resolve_qc_profile(film_dir, getattr(args, "qc_profile", "auto"))
+    if qc_profile == "v2_human_first":
+        report = qc_v2_mod.preflight_film_v2(film_dir, style_slot)
+        if args.out:
+            out_p = Path(args.out)
+            out_p.parent.mkdir(parents=True, exist_ok=True)
+            out_p.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+        if report["hard_failures"] and not args.no_fail:
+            return 2
+        return 0
+    duration = args.duration if args.duration else _infer_film_timeline_duration(film_dir)
     hard_failures: list[str] = []
     warnings: list[str] = []
     film_checks, _, _, _, _ = audit_film_dir(film_dir, duration, style_slot, hard_failures, warnings)
@@ -8147,6 +8178,38 @@ def cmd_audit_render(args: argparse.Namespace) -> int:
     if not video.is_file():
         print(f"error: video not found: {video}", file=sys.stderr)
         return 1
+
+    qc_v2_mod = _load_qc_v2()
+    film_dir_hint = Path(args.film_dir) if args.film_dir else None
+    qc_profile = qc_v2_mod.resolve_qc_profile(film_dir_hint or video, getattr(args, "qc_profile", "auto"))
+    if qc_profile == "v2_human_first":
+        style_slot = detect_style_slot(video, film_dir_hint, args.style)
+        covers_dir_p = Path(args.covers_dir) if args.covers_dir else None
+        if args.skip_covers:
+            covers_dir_p = Path("__disabled__")
+        pub_p = Path(args.publish_json) if args.publish_json else None
+        out_dir_p = Path(args.out_dir) if args.out_dir else None
+        report = qc_v2_mod.audit_render_v2(
+            video=video,
+            film_dir=film_dir_hint,
+            covers_dir=None if args.skip_covers else covers_dir_p,
+            publish_json=pub_p,
+            out_dir=out_dir_p,
+            style_slot=style_slot,
+            qc_mod=sys.modules[__name__],
+        )
+        if args.out:
+            out_p = Path(args.out)
+            if out_p.suffix.lower() != ".json":
+                out_p.mkdir(parents=True, exist_ok=True)
+                out_p = out_p / "qc-report.json"
+            else:
+                out_p.parent.mkdir(parents=True, exist_ok=True)
+            out_p.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+        if report["hard_failures"] and not args.no_fail:
+            return 2
+        return 0
 
     hard_failures: list[str] = []
     warnings: list[str] = []
@@ -9812,6 +9875,12 @@ def main() -> int:
         default="auto",
         help="Style slot (default: auto-detect from path)",
     )
+    p_pre.add_argument(
+        "--qc-profile",
+        choices=["auto", "v1_legacy", "v2_human_first"],
+        default="auto",
+        help="QC rule profile (default: auto-detect from job.json/run.json)",
+    )
     p_pre.add_argument("--out", help="Optional output preflight JSON report path")
     p_pre.add_argument("--no-fail", action="store_true", help="Exit 0 even when hard_failures exist")
 
@@ -9829,6 +9898,12 @@ def main() -> int:
         choices=["auto", "master", "v1", "v2", "v3", "v4", "default"],
         default="auto",
         help="Style slot for ASL, IP binding, and VFX craft thresholds (default: auto-detect from path)",
+    )
+    p_render.add_argument(
+        "--qc-profile",
+        choices=["auto", "v1_legacy", "v2_human_first"],
+        default="auto",
+        help="QC rule profile (default: auto-detect from job.json/run.json)",
     )
     p_render.add_argument(
         "--out-dir",
@@ -9856,6 +9931,22 @@ def main() -> int:
         help="Always exit 0 even when hard_failures exist (report-only mode)",
     )
 
+    p_snap = sub.add_parser(
+        "snap-cut-points",
+        help="Snap EDL cut timestamps to lowest-RMS quiet valley & zero-crossing (+-150ms) for click-free cold opens.",
+    )
+    p_snap.add_argument("--media", required=True, help="Source audio or video path")
+    p_snap.add_argument("--times", required=True, help="Comma-separated seconds to snap, e.g. '12.4,24.8'")
+    p_snap.add_argument("--window-ms", type=int, default=150, help="Half search window in ms (default: 150)")
+
+    p_batch = sub.add_parser(
+        "audit-batch",
+        help="Audit v2_human_first batch-manifest.json for zero same-day audio overlap, cooldown, reuse enrichment & delivery integrity.",
+    )
+    p_batch.add_argument("--batch-manifest", required=True, help="Path to runs/batches/<batch_id>/batch-manifest.json")
+    p_batch.add_argument("--out", help="Optional output JSON report path")
+    p_batch.add_argument("--no-fail", action="store_true", help="Exit 0 even when hard_failures exist")
+
     args = parser.parse_args()
     if args.cmd == "probe-audio":
         return cmd_probe_audio(args)
@@ -9879,6 +9970,21 @@ def main() -> int:
         return cmd_audit_render(args)
     if args.cmd == "audit-matrix":
         return cmd_audit_matrix(args)
+    if args.cmd == "snap-cut-points":
+        raw_ts = [float(x.strip()) for x in args.times.split(",") if x.strip()]
+        res = _load_qc_v2().snap_cut_points(Path(args.media), raw_ts, window_ms=args.window_ms)
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+        return 0
+    if args.cmd == "audit-batch":
+        res = _load_qc_v2().audit_batch_v2(Path(args.batch_manifest))
+        if args.out:
+            out_p = Path(args.out)
+            out_p.parent.mkdir(parents=True, exist_ok=True)
+            out_p.write_text(json.dumps(res, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+        if res["hard_failures"] and not args.no_fail:
+            return 2
+        return 0
     return 1
 
 

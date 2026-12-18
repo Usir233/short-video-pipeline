@@ -1,5 +1,11 @@
 # 竖屏短视频剪辑风格全谱系与蒙太奇刀法规范（Editing Styles & Montage Grammar）
 
+> **⚠️ `v2_human_first` 当前默认标准（优先执行，详见 [v2-human-first.md](v2-human-first.md) 与 [assets/engines/README.md](../assets/engines/README.md)）**：
+> - **废除旧 5 套重包装舞台与无脸冷开**：全面淘汰 `3d-keynote-kit` 低模 3D、`magazine-collage-kit` 撕纸挡脸、`editorial-theater-kit`（旧 `02-v2` 全屏暖纸 + 184px 小圆头像已明确弃用）、`hardcut-clash-kit` 2.1s 无人蓝底 PPT 片头与 `cinema-essay-kit` 无脸空镜/窄黑遮幅；
+> - **第 `0.00s` 全出血真人开口铁律**：`G0–G4` 全部 5 个账号均在 `0.00s` 直接全屏真人实拍开口（`first_voice_at <= 350ms`，取消 `v4` 静音豁免与 `plain_speaker_lead <= 2` 限制），并改用 `doc-lens` / `ink-stroke` / `split-ledger` / `freeze-clash` / `film-halation` 5 套轻量差异引擎；
+> - **解除缩放死锁与过紧 ASL 牢笼**：非近景人像缩放放宽至 `≤1.14`（近景 `span_v > 0.38` 限 `≤1.04`），金句前置冷开必跑 `qc_video.py snap-cut-points` 做过零点吸附防劈字，`≤45s` 短片严禁把前置金句在正文原位重播两遍；
+> - 下文旧版 `S01–S10` 重包装配比、`short_clip_hook_swap` 无脸换头与 `scale ≤ 1.06` 死锁条款仅适用于 `--qc-profile v1_legacy` 回滚。
+
 本文件专门定义本工作区短视频的**「导演与剪辑层」**：管**选什么剪辑流派、前 3 秒怎么抓人、台词水词与气口怎么砍、声音与画面怎么错位缝合、景别与虚拟摄像机怎么运动、多轨画面怎么构图、B-roll 怎么蒙太奇切入、全片节奏能量怎么起伏**。
 
 至于每镜内部的动态排印、数据图形动效、光学调色、人像抠像、转场实现与字幕 CSS，统一见姊妹专著 [editing-vfx.md](editing-vfx.md)。

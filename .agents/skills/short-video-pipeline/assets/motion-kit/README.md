@@ -1,4 +1,6 @@
-# Short-Video Pipeline Cinema Motion Kit (`assets/motion-kit/`)
+# [DEPRECATED · 仅保留供 `--qc-profile v1_legacy` 历史回滚] Short-Video Pipeline Cinema Motion Kit (`assets/motion-kit/`)
+
+> **⚠️ 已退役**：自 `v2_human_first` 改版起，本目录下 5 套重模板引擎（低模 3D、撕纸挡脸、全屏暖纸 184px 小圆头像、2.1s 无脸蓝底 PPT 片头、窄黑遮幅）**停止用于新生产**；新生产统一使用 [assets/engines/README.md](../engines/README.md) 下的 5 套轻量全出血真人优先引擎（`doc-lens`、`ink-stroke`、`split-ledger`、`freeze-clash`、`film-halation`）。本目录中的 `sfx-style-index.json`（97 条健康本地物理拟音索引）继续保留复用。
 
 本目录彻底淘汰旧版深色圆角网页 UI 弹窗与 40px 极简 SVG 线框图标模板，升级为面向 **OpenFilm 原生 `<iframe>`（纯 `window.film.frame(t)` 确定性驱动）** 的 **5 套电影/商业编辑部级正交视觉引擎**（对位 `G0–G4` 五大账号组与 `looks/*.cube` + `1320/1366/1412/1458/1504px` 五槽字幕阶梯）+ **97 条健康可用本地物理拟音互斥分派索引**（全库 101 条唯一 SHA-256 中已实测剔除 4 条静音/超低电平坏文件）：
 

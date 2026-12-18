@@ -1,0 +1,1005 @@
+#!/usr/bin/env python3
+"""Modular v2_human_first QC gate, audio cut-point snapper, and batch auditor.
+
+Loaded by `qc_video.py` when `--qc-profile v2_human_first` is selected (or auto-detected
+from `job.json`/`run.json`), leaving `v1_legacy` untouched for instant rollback safety.
+Single source of truth: `config/{accounts,platforms,compliance-lexicon}.json`.
+"""
+
+from __future__ import annotations
+
+import array
+import json
+import math
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from datetime import date, datetime, timezone
+from pathlib import Path
+from typing import Any
+
+
+def svp_root() -> Path:
+    env_r = os.environ.get("SVP_ROOT", "").strip()
+    if env_r and Path(env_r).is_dir():
+        return Path(env_r).resolve()
+    return Path(__file__).resolve().parents[4]
+
+
+def config_dir() -> Path:
+    return svp_root() / ".agents" / "skills" / "short-video-pipeline" / "config"
+
+
+def load_json_config(name: str) -> dict[str, Any]:
+    fp = config_dir() / name
+    return json.loads(fp.read_text(encoding="utf-8"))
+
+
+def rel_path(p: Path) -> str:
+    try:
+        return p.resolve().relative_to(svp_root()).as_posix()
+    except Exception:
+        return p.as_posix()
+
+
+def find_job_meta(path_hint: Path | None) -> dict[str, Any]:
+    if not path_hint:
+        return {}
+    cur = path_hint.resolve()
+    if cur.is_file():
+        cur = cur.parent
+    root = svp_root()
+    for _ in range(5):
+        for fname in ("job.json", "run.json"):
+            cand = cur / fname
+            if cand.is_file():
+                try:
+                    obj = json.loads(cand.read_text(encoding="utf-8"))
+                    if isinstance(obj, dict):
+                        return obj
+                except Exception:
+                    pass
+        if cur == root or cur.parent == cur:
+            break
+        cur = cur.parent
+    return {}
+
+
+def resolve_qc_profile(path_hint: Path | None, explicit_profile: str = "auto") -> str:
+    if explicit_profile in {"v1_legacy", "v2_human_first"}:
+        return explicit_profile
+    meta = find_job_meta(path_hint)
+    prof = str(meta.get("qc_profile") or "").strip()
+    if prof in {"v1_legacy", "v2_human_first"}:
+        return prof
+    if path_hint:
+        norm = path_hint.resolve().as_posix()
+        if "/runs/batches/" in norm:
+            return "v2_human_first"
+    return "v1_legacy"
+
+
+def _ffmpeg_bin() -> str:
+    return os.environ.get("FFMPEG_BIN", "ffmpeg")
+
+
+def _probe_dom_with_playwright(
+    html_files: list[dict[str, Any]],
+) -> tuple[dict[str, Any] | None, str | None]:
+    """Run workspace Node + playwright-core to measure real getBoundingClientRect() boxes."""
+    root = svp_root()
+    pw_mod = root / "node_modules" / "playwright-core"
+    if not pw_mod.exists():
+        return None, "playwright-core not installed in workspace node_modules"
+
+    script = r"""
+const fs = require('fs');
+const path = require('path');
+const { chromium } = require(process.argv[2]);
+const jobs = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+
+(async () => {
+  const browser = await chromium.launch({ headless: true });
+  const results = {};
+  try {
+    for (const job of jobs) {
+      const ctx = await browser.newContext({ viewport: { width: job.width || 1080, height: job.height || 1920 } });
+      const page = await ctx.newPage();
+      const fileUrl = 'file:///' + job.file.replace(/\\/g, '/');
+      await page.goto(fileUrl, { waitUntil: 'load', timeout: 15000 });
+      await page.evaluate(async () => {
+        if (window.film && window.film.ready) {
+          try { await window.film.ready; } catch (_) {}
+        }
+        if (document.fonts && document.fonts.ready) {
+          try { await document.fonts.ready; } catch (_) {}
+        }
+      });
+      const samples = [];
+      const times = job.times && job.times.length ? job.times : [null];
+      for (const t of times) {
+        if (t !== null) {
+          await page.evaluate((sec) => {
+            if (window.film && typeof window.film.frame === 'function') {
+              window.film.frame(sec);
+            }
+          }, t);
+        }
+        const boxes = await page.evaluate(() => {
+          const sels = document.querySelectorAll('[data-qc-overlay="true"], [data-qc-subtitle="true"], [data-qc-cover-title="true"]');
+          const out = [];
+          for (const el of sels) {
+            const st = window.getComputedStyle(el);
+            const op = parseFloat(st.opacity || '1');
+            if (st.display === 'none' || st.visibility === 'hidden' || op <= 0.05) continue;
+            const r = el.getBoundingClientRect();
+            if (r.width <= 1 || r.height <= 1) continue;
+            out.push({
+              id: el.id || '',
+              role: el.hasAttribute('data-qc-cover-title') ? 'cover_title' : (el.hasAttribute('data-qc-subtitle') ? 'subtitle' : 'overlay'),
+              x: Math.round(r.left),
+              y: Math.round(r.top),
+              w: Math.round(r.width),
+              h: Math.round(r.height),
+              right: Math.round(r.right),
+              bottom: Math.round(r.bottom),
+              text: (el.innerText || '').trim().slice(0, 80)
+            });
+          }
+          return out;
+        });
+        samples.push({ t, boxes });
+      }
+      results[job.id] = samples;
+      await ctx.close();
+    }
+  } finally {
+    await browser.close();
+  }
+  process.stdout.write(JSON.stringify(results));
+})().catch((err) => {
+  process.stderr.write(String(err && err.stack || err));
+  process.exit(1);
+});
+"""
+    with tempfile.TemporaryDirectory() as td:
+        td_p = Path(td)
+        js_p = td_p / "probe_dom.cjs"
+        jobs_p = td_p / "jobs.json"
+        js_p.write_text(script, encoding="utf-8")
+        jobs_p.write_text(json.dumps(html_files, ensure_ascii=False), encoding="utf-8")
+        env = os.environ.copy()
+        pw_browsers = root / "browsers" / "ms-playwright"
+        if pw_browsers.is_dir():
+            env["PLAYWRIGHT_BROWSERS_PATH"] = str(pw_browsers)
+        try:
+            proc = subprocess.run(
+                ["node", str(js_p), str(pw_mod), str(jobs_p)],
+                env=env,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=45,
+            )
+        except Exception as e:
+            return None, f"playwright_exec_error: {e}"
+        if proc.returncode != 0:
+            return None, f"playwright_exit_{proc.returncode}: {(proc.stderr or '')[:240]}"
+        try:
+            return json.loads(proc.stdout), None
+        except Exception as e:
+            return None, f"playwright_json_error: {e}"
+
+
+def _rect_intersection_area(a: dict[str, int], b: dict[str, int]) -> int:
+    x0 = max(a["x"], b["x"])
+    y0 = max(a["y"], b["y"])
+    x1 = min(a["right"], b["right"])
+    y1 = min(a["bottom"], b["bottom"])
+    if x1 <= x0 or y1 <= y0:
+        return 0
+    return (x1 - x0) * (y1 - y0)
+
+
+def preflight_film_v2(film_dir: Path, style_slot: str = "auto") -> dict[str, Any]:
+    """Fast pre-render v2_human_first check: 0.00s speaker, determinism, single subtitle source, Playwright DOM UI safety."""
+    platforms_cfg = load_json_config("platforms.json")
+    accounts_cfg = load_json_config("accounts.json")
+    airbags = platforms_cfg["v2_safety_airbags"]
+    ui_zones = platforms_cfg["ui_exclusion_zones_1080x1920"]
+    job_meta = find_job_meta(film_dir)
+
+    hard_failures: list[str] = []
+    warnings: list[str] = []
+    skipped_gates: list[str] = []
+    checks: dict[str, Any] = {
+        "qc_profile": "v2_human_first",
+        "account_group": job_meta.get("account_group"),
+        "engine_id": job_meta.get("engine_id"),
+        "speaker_videos_found": 0,
+        "speaker_at_0s": False,
+        "ai_visual_count": 0,
+        "dom_probes": {},
+    }
+
+    film_html_p = film_dir / "film.html"
+    if not film_html_p.is_file():
+        hard_failures.append(f"film.html 不存在: {rel_path(film_html_p)}")
+        return {
+            "mode": "preflight-film",
+            "qc_profile": "v2_human_first",
+            "film_dir": rel_path(film_dir),
+            "checks": checks,
+            "hard_failures": hard_failures,
+            "warnings": warnings,
+            "skipped_gates": skipped_gates,
+            "passed": False,
+        }
+
+    html = film_html_p.read_text(encoding="utf-8", errors="replace")
+
+    # 1. Speaker detection (explicit data-role="speaker" OR legacy filename pattern OR single full-bleed <video> fallback)
+    vid_tags = re.findall(r"<video\b[^>]*>", html, flags=re.IGNORECASE | re.DOTALL)
+    speaker_re = re.compile(r"(?:^|[/\\])(?:clip|speaker|talking|master-clip|0[0-4]-)", re.IGNORECASE)
+    speaker_vids: list[dict[str, Any]] = []
+    all_vids: list[dict[str, Any]] = []
+    for tag in vid_tags:
+        src_m = re.search(r'src=["\']([^"\']+)["\']', tag, re.I)
+        at_m = re.search(r'\bat=["\']([0-9.]+)["\']', tag, re.I)
+        role_m = re.search(r'data-role=["\']([^"\']+)["\']', tag, re.I)
+        close_m = re.search(r'data-closeup=["\'](true|1)["\']', tag, re.I)
+        style_m = re.search(r'style=["\']([^"\']+)["\']', tag, re.I)
+        src = src_m.group(1) if src_m else ""
+        at_s = float(at_m.group(1)) if at_m else 0.0
+        role = (role_m.group(1) if role_m else "").lower()
+        st = style_m.group(1) if style_m else ""
+        sc_m = re.search(r"scale\s*[:(]\s*([0-9.]+)", st, re.I)
+        scale_val = float(sc_m.group(1)) if sc_m else 1.0
+        rec = {
+            "src": src,
+            "at": at_s,
+            "role": role,
+            "closeup": bool(close_m),
+            "scale": scale_val,
+        }
+        all_vids.append(rec)
+        if role == "speaker" or speaker_re.search(src.split("#", 1)[0]):
+            speaker_vids.append(rec)
+
+    # Fix Trap 2: if a single-take full-bleed video uses a business filename, don't silently skip speaker checks!
+    if not speaker_vids and all_vids:
+        non_broll = [v for v in all_vids if "broll" not in v["src"].lower() and v["role"] != "broll"]
+        speaker_vids = non_broll or all_vids[:1]
+        warnings.append("未在 <video> 标明 data-role=\"speaker\"，已回退为主视频轨执行口播校验（建议显式写 data-role=\"speaker\"）")
+
+    checks["speaker_videos_found"] = len(speaker_vids)
+    if not speaker_vids:
+        hard_failures.append("v2_human_first 要求至少存在 1 段真人口播 <video>，当前 film.html 未检出主讲人视频轨")
+    else:
+        earliest_spk = min(v["at"] for v in speaker_vids)
+        checks["earliest_speaker_at_sec"] = earliest_spk
+        checks["speaker_at_0s"] = earliest_spk <= 0.15
+        if earliest_spk > 0.15:
+            hard_failures.append(
+                f"违反 0.00s 真人开口铁律：首个真人口播 <video> 延迟至 at={earliest_spk:.2f}s（硬上限 <= 0.15s，严禁无脸前导 PPT 片头）"
+            )
+        # Check speaker scale (unlocked up to 1.14 on normal framing, 1.04 on closeup)
+        for v in speaker_vids:
+            max_sc = airbags["max_speaker_scale_closeup"] if v["closeup"] else airbags["max_speaker_scale_normal"]
+            if v["scale"] > max_sc + 0.005:
+                hard_failures.append(
+                    f"口播镜头缩放超限: {v['src']} scale={v['scale']:.2f} > 上限 {max_sc:.2f}"
+                )
+
+    # 2. Check scenes/*.html for pure frame(t) determinism & single subtitle source
+    scenes_dir = film_dir / "scenes"
+    dom_jobs: list[dict[str, Any]] = []
+    if scenes_dir.is_dir():
+        for sf in sorted(scenes_dir.glob("*.html")):
+            txt = sf.read_text(encoding="utf-8", errors="replace")
+            for bad_name, bad_re in [
+                ("setTimeout", r"\bsetTimeout\s*\("),
+                ("setInterval", r"\bsetInterval\s*\("),
+                ("requestAnimationFrame", r"\brequestAnimationFrame\s*\("),
+                ("CSS transition", r"(?<![-\w])transition\s*:"),
+            ]:
+                if re.search(bad_re, txt):
+                    hard_failures.append(f"非确定性语法禁用 ({bad_name}): {rel_path(sf)}")
+            is_sub = "subtitle" in sf.name.lower()
+            if not is_sub and re.search(r'\bid=["\']sub-line["\']|\bconst\s+CUES\s*=', txt):
+                hard_failures.append(f"违反单一字幕源铁律：前景动效页 {sf.name} 严禁私自内绘口播字幕")
+            if 'data-qc-overlay="true"' in txt or 'data-qc-subtitle="true"' in txt:
+                dom_jobs.append(
+                    {
+                        "id": sf.name,
+                        "file": str(sf.resolve()),
+                        "width": 1080,
+                        "height": 1920,
+                        "times": [0.5, 1.5, 2.5],
+                    }
+                )
+
+    # 3. Playwright real DOM bounding-box UI safety & area ratio gate
+    if dom_jobs:
+        dom_res, dom_err = _probe_dom_with_playwright(dom_jobs)
+        if dom_err or dom_res is None:
+            skipped_gates.append(f"playwright_dom_preflight: {dom_err}")
+            warnings.append(f"Playwright 真实 DOM 几何探针未运行（已记录到 skipped_gates）: {dom_err}")
+        else:
+            checks["dom_probes"] = dom_res
+            ui_rects = [
+                ("top_status_bar", ui_zones["top_status_bar"]),
+                ("right_action_rail", ui_zones["right_action_rail"]),
+                ("bottom_caption_bar", ui_zones["bottom_caption_bar"]),
+            ]
+            for scene_name, samples in dom_res.items():
+                for samp in samples:
+                    boxes = samp.get("boxes") or []
+                    overlay_area = 0
+                    for idx_a, b in enumerate(boxes):
+                        # One-sided platform UI avoidance (NO 540px left-side shrinkage!)
+                        for zname, zr in ui_rects:
+                            z_box = {"x": zr["x0"], "y": zr["y0"], "right": zr["x1"], "bottom": zr["y1"]}
+                            if _rect_intersection_area(b, z_box) > 0:
+                                hard_failures.append(
+                                    f"DOM 越界侵入平台 {zname}: {scene_name} @t={samp['t']}s box={b['x']},{b['y']}..{b['right']},{b['bottom']}"
+                                )
+                        if b["role"] == "overlay":
+                            overlay_area += b["w"] * b["h"]
+                        for b2 in boxes[idx_a + 1 :]:
+                            if _rect_intersection_area(b, b2) > 0:
+                                hard_failures.append(
+                                    f"同屏 DOM 元素重叠: {scene_name} @t={samp['t']}s ({b['id']} vs {b2['id']})"
+                                )
+                    area_ratio = overlay_area / float(1080 * 1920)
+                    if area_ratio > airbags["video_overlay_max_area_ratio"]:
+                        hard_failures.append(
+                            f"浮层总面积超标({area_ratio:.1%} > {airbags['video_overlay_max_area_ratio']:.0%}): {scene_name} @t={samp['t']}s（严禁退回全屏 PPT 卡片）"
+                        )
+
+    # 4. Credits & AI visual default check
+    credits_p = film_dir / "assets" / "credits.json"
+    if credits_p.is_file():
+        try:
+            cr = json.loads(credits_p.read_text(encoding="utf-8"))
+            assets = cr if isinstance(cr, list) else (cr.get("assets") or cr.get("items") or [])
+            ai_vis = [
+                a
+                for a in assets
+                if isinstance(a, dict)
+                and (a.get("ai_generated") or str(a.get("type") or "").startswith(("ai_image", "ai_video", "flow_")))
+                and str(a.get("type") or "") not in {"ai_bgm", "bgm", "sfx"}
+            ]
+            checks["ai_visual_count"] = len(ai_vis)
+            if ai_vis and not job_meta.get("ai_visual_enabled", False):
+                warnings.append(
+                    f"检出 {len(ai_vis)} 项 AI 视觉资产，而 v2_human_first 默认关闭 Flow AI 视觉（若确需启用须在三平台勾选 AI 生成声明）"
+                )
+        except Exception as e:
+            warnings.append(f"读取 credits.json 失败: {e}")
+
+    return {
+        "mode": "preflight-film",
+        "qc_profile": "v2_human_first",
+        "film_dir": rel_path(film_dir),
+        "style_slot": style_slot,
+        "checks": checks,
+        "hard_failures": hard_failures,
+        "warnings": warnings,
+        "skipped_gates": skipped_gates,
+        "passed": len(hard_failures) == 0,
+    }
+
+
+def _measure_first_voice_ms(video_path: Path) -> tuple[float | None, str | None]:
+    """Measure first non-silent voice onset within opening 3.0s using FFmpeg silencedetect."""
+    cmd = [
+        _ffmpeg_bin(),
+        "-hide_banner",
+        "-i",
+        str(video_path),
+        "-t",
+        "3.5",
+        "-af",
+        "silencedetect=noise=-34dB:d=0.06",
+        "-f",
+        "null",
+        "-",
+    ]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20)
+    except Exception as e:
+        return None, str(e)
+    stderr = proc.stderr or ""
+    starts = [float(x) for x in re.findall(r"silence_start:\s*([0-9.]+)", stderr)]
+    ends = [float(x) for x in re.findall(r"silence_end:\s*([0-9.]+)", stderr)]
+    # If silence begins right at t <= 0.05s, voice onset is its silence_end (or >3500ms if never ends)
+    if starts and starts[0] <= 0.06:
+        if ends:
+            return round(ends[0] * 1000.0, 1), None
+        return 3500.0, None
+    return 0.0, None
+
+
+def _extract_frame_bgr(video_path: Path, t_sec: float, out_png: Path) -> bool:
+    cmd = [
+        _ffmpeg_bin(),
+        "-y",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-ss",
+        f"{t_sec:.3f}",
+        "-i",
+        str(video_path),
+        "-frames:v",
+        "1",
+        str(out_png),
+    ]
+    proc = subprocess.run(cmd, capture_output=True, timeout=20)
+    return proc.returncode == 0 and out_png.is_file()
+
+
+def _detect_face_box_bgr(bgr: Any, qc_mod: Any) -> tuple[dict[str, Any] | None, str | None]:
+    """Detect primary speaker face bbox using workspace offline YuNet model (from qc_video._get_face_models)."""
+    try:
+        models = qc_mod._get_face_models()
+    except Exception as e:
+        return None, f"face_model_load_error: {e}"
+    if not models:
+        return None, "offline_face_models_unavailable"
+    detector = models[0]
+    h, w = bgr.shape[:2]
+    try:
+        detector.setInputSize((w, h))
+        _, faces = detector.detect(bgr)
+    except Exception as e:
+        return None, f"yunet_detect_error: {e}"
+    if faces is None or len(faces) == 0:
+        return {"has_face": False, "face_width_pct": 0.0}, None
+    # Pick largest face
+    best = max(faces, key=lambda f: float(f[2] * f[3]))
+    fx, fy, fw, fh = float(best[0]), float(best[1]), float(best[2]), float(best[3])
+    return {
+        "has_face": True,
+        "x": int(round(fx)),
+        "y": int(round(fy)),
+        "w": int(round(fw)),
+        "h": int(round(fh)),
+        "right": int(round(fx + fw)),
+        "bottom": int(round(fy + fh)),
+        "face_width_pct": round((fw / max(w, 1)) * 100.0, 2),
+        "crown_top_px": max(0, int(round(fy - fh * 0.28))),
+        "chin_bottom_px": min(h, int(round(fy + fh))),
+    }, None
+
+
+def _estimate_band_contrast(bgr: Any, box: dict[str, int]) -> float:
+    """Estimate WCAG luminance contrast ratio between top-decile foreground and bottom-decile background inside text box."""
+    h, w = bgr.shape[:2]
+    x0 = max(0, min(w - 1, box["x"]))
+    y0 = max(0, min(h - 1, box["y"]))
+    x1 = max(x0 + 1, min(w, box["right"]))
+    y1 = max(y0 + 1, min(h, box["bottom"]))
+    roi = bgr[y0:y1, x0:x1]
+    if roi.size == 0:
+        return 1.0
+    # Relative luminance from sRGB
+    rgb = roi[:, :, ::-1].astype("float32") / 255.0
+    lin = ((rgb + 0.055) / 1.055) ** 2.4
+    lin[rgb <= 0.04045] = rgb[rgb <= 0.04045] / 12.92
+    lum = 0.2126 * lin[:, :, 0] + 0.7152 * lin[:, :, 1] + 0.0722 * lin[:, :, 2]
+    flat = lum.reshape(-1)
+    flat.sort()
+    n = len(flat)
+    lo = float(flat[max(0, int(n * 0.08))])
+    hi = float(flat[min(n - 1, int(n * 0.94))])
+    return round((hi + 0.05) / (lo + 0.05), 2)
+
+
+def audit_publish_v2(
+    publish_json_path: Path,
+    ai_visual_count: int,
+    hard_failures: list[str],
+    warnings: list[str],
+) -> dict[str, Any]:
+    """Tiered 2026 compliance & conversion check driven by config/{platforms,compliance-lexicon}.json."""
+    plat_cfg = load_json_config("platforms.json")
+    lex_cfg = load_json_config("compliance-lexicon.json")
+    data = json.loads(publish_json_path.read_text(encoding="utf-8"))
+    req_tag = str(plat_cfg.get("required_fixed_tag", "CAIO")).strip().lower()
+    tier1 = lex_cfg.get("tier1_hard_block", {})
+    cross_map = lex_cfg.get("cross_platform_mask_map", {})
+    exemptions = lex_cfg.get("platform_self_reference_exemptions", {})
+    jargon_ban = lex_cfg.get("abstract_jargon_cover_ban", [])
+
+    platforms_node = data.get("platforms") if isinstance(data.get("platforms"), dict) else data
+    summary: dict[str, Any] = {"required_fixed_tag": plat_cfg.get("required_fixed_tag"), "platforms": {}}
+
+    for pname, pspec in plat_cfg["platforms"].items():
+        pobj = platforms_node.get(pname)
+        if not isinstance(pobj, dict):
+            continue
+        title = str(pobj.get("title") or "")
+        desc = str(pobj.get("desc") or "")
+        cover_title = str(pobj.get("cover_title") or "")
+        pinned = str(pobj.get("pinned_comment") or "")
+        native_decl = str(pobj.get("native_declaration") or "")
+        raw_topics = pobj.get("topics") or []
+        if isinstance(raw_topics, str):
+            topics = [t.strip().lstrip("#") for t in re.split(r"[,，\s]+", raw_topics) if t.strip()]
+        else:
+            topics = [str(t).strip().lstrip("#") for t in raw_topics if str(t).strip()]
+
+        # 1. Hard length & format checks
+        if len(title) > pspec["title_max_chars"]:
+            hard_failures.append(f"[{pname}] title 超长({len(title)} > {pspec['title_max_chars']})")
+        if "title_min_chars" in pspec and len(title) < pspec["title_min_chars"]:
+            hard_failures.append(f"[{pname}] title 过短({len(title)} < {pspec['title_min_chars']})")
+        if pspec.get("title_no_spaces_strict") and re.search(r"[,，.。!！、—\-()（）\[\]【】/\\|\s\r\n]", title):
+            hard_failures.append(f"[{pname}] 短标题含禁用标点或空格: {title}")
+        if len(topics) > pspec["topics_max"]:
+            hard_failures.append(f"[{pname}] 话题超限({len(topics)} > {pspec['topics_max']})")
+        if req_tag and req_tag not in {t.lower() for t in topics}:
+            hard_failures.append(f"[{pname}] 缺少作者保留固定标签 #{plat_cfg.get('required_fixed_tag')}")
+
+        # 2. Tier 1 hard redlines + cross-platform masking (with self-reference exemption!)
+        full_text = "\n".join([title, desc, cover_title, pinned])
+        for cat, patterns in tier1.items():
+            for pat in patterns:
+                m = re.search(pat, full_text)
+                if m:
+                    hard_failures.append(f"[{pname}] 命中 Tier1 合规红线({cat}): '{m.group(0)}'")
+
+        plat_exempt = set(exemptions.get(pname, []))
+        for word in cross_map.keys():
+            if word in plat_exempt:
+                continue
+            if word in full_text:
+                hard_failures.append(f"[{pname}] 未脱敏跨平台友商名 '{word}'（应替换为 '{cross_map[word]}'）")
+
+        # 3. Colloquial cover check
+        for jw in jargon_ban:
+            if jw in cover_title:
+                warnings.append(f"[{pname}] 封面标题含书面公文词 '{jw}'，建议改用口语化痛点直球")
+
+        # 4. AI declaration alignment
+        has_ai_decl = bool(re.search(r"勾选.*AI|内容由AI生成|含AI合成|AI\s*生成", native_decl, re.I)) and not bool(
+            re.search(r"无需勾选|不含AI", native_decl, re.I)
+        )
+        if ai_visual_count > 0 and not has_ai_decl:
+            hard_failures.append(f"[{pname}] 片中含 {ai_visual_count} 项 AI 视觉资产，native_declaration 必须提示勾选平台 AI 生成声明")
+        if ai_visual_count == 0 and has_ai_decl:
+            warnings.append(f"[{pname}] 成片零 AI 视觉资产，native_declaration 误标勾选 AI 声明（会损伤 B2B 真人信任）")
+
+        # 5. Conversion bridge presence check
+        if not pinned.strip():
+            warnings.append(f"[{pname}] 缺少置顶诊断首评 pinned_comment（建议补充三选一业务痛点提问承接转化）")
+
+        summary["platforms"][pname] = {
+            "title_len": len(title),
+            "topics_count": len(topics),
+            "has_required_tag": req_tag in {t.lower() for t in topics},
+            "has_pinned_comment": bool(pinned.strip()),
+        }
+
+    return summary
+
+
+def audit_render_v2(
+    video: Path,
+    film_dir: Path | None,
+    covers_dir: Path | None,
+    publish_json: Path | None,
+    out_dir: Path | None,
+    style_slot: str,
+    qc_mod: Any,
+) -> dict[str, Any]:
+    """Full v2_human_first post-render gate with 4 deterministic safety airbags & telemetry."""
+    plat_cfg = load_json_config("platforms.json")
+    airbags = plat_cfg["v2_safety_airbags"]
+    job_meta = find_job_meta(film_dir or video)
+
+    hard_failures: list[str] = []
+    warnings: list[str] = []
+    skipped_gates: list[str] = []
+
+    probe = qc_mod.ffprobe_json(video)
+    fmt = probe.get("format", {})
+    streams = probe.get("streams", [])
+    v_st = next((s for s in streams if s.get("codec_type") == "video"), None)
+    a_st = next((s for s in streams if s.get("codec_type") == "audio"), None)
+    duration = float(fmt.get("duration", 0) or 0)
+    w = int(v_st.get("width", 0)) if v_st else 0
+    h = int(v_st.get("height", 0)) if v_st else 0
+    if (w, h) != (1080, 1920):
+        hard_failures.append(f"分辨率必须为竖版 1080x1920，实测 {w}x{h}")
+    if not a_st:
+        hard_failures.append("成片缺少音频轨")
+    else:
+        sr = int(a_st.get("sample_rate", 0) or 0)
+        if sr < 44100:
+            hard_failures.append(f"音频采样率过低: {sr} Hz（需 48000 Hz）")
+
+    # 1. Run preflight v2 if film_dir provided
+    preflight_res = None
+    ai_visual_count = 0
+    if film_dir and (film_dir / "film.html").is_file():
+        preflight_res = preflight_film_v2(film_dir, style_slot)
+        hard_failures.extend(preflight_res["hard_failures"])
+        warnings.extend(preflight_res["warnings"])
+        skipped_gates.extend(preflight_res["skipped_gates"])
+        ai_visual_count = int(preflight_res["checks"].get("ai_visual_count", 0))
+
+    # 2. Airbag 1: 0.00s Real-Human Dual-Channel Gate (Audio onset + 4-frame FaceMesh + safezone-first2s.png)
+    first_voice_ms, fv_err = _measure_first_voice_ms(video)
+    if fv_err is not None or first_voice_ms is None:
+        skipped_gates.append(f"first_voice_onset: {fv_err}")
+        hard_failures.append(f"首句人声起音检测失败（禁止静默跳过）: {fv_err}")
+    elif first_voice_ms > airbags["first_voice_max_ms"]:
+        hard_failures.append(
+            f"开场静音/无人声超时: first_voice_at={first_voice_ms:.0f}ms > 硬上限 {airbags['first_voice_max_ms']}ms（全 5 槽均禁止无声前导）"
+        )
+
+    first2s_samples: list[dict[str, Any]] = []
+    face_ok_frames = 0
+    check_dir = out_dir or (video.parent / "check")
+    check_dir.mkdir(parents=True, exist_ok=True)
+    first2s_grid_path: Path | None = None
+
+    try:
+        import cv2  # type: ignore
+        import numpy as np  # type: ignore
+
+        tiles = []
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            for idx, ts in enumerate(airbags["first2s_sample_times_sec"]):
+                eff_t = min(ts, max(0.05, duration - 0.1))
+                fp = td_p / f"f{idx}.png"
+                if not _extract_frame_bgr(video, eff_t, fp):
+                    first2s_samples.append({"t": eff_t, "error": "extract_failed"})
+                    continue
+                bgr = cv2.imread(str(fp))
+                if bgr is None:
+                    first2s_samples.append({"t": eff_t, "error": "imread_failed"})
+                    continue
+                y_mean = float(cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY).mean())
+                if idx == 0 and (y_mean < 12.0 or y_mean > 246.0):
+                    hard_failures.append(f"首帧异常纯黑或纯白: t={eff_t}s Y_mean={y_mean:.1f}")
+                finfo, ferr = _detect_face_box_bgr(bgr, qc_mod)
+                ok = False
+                if ferr:
+                    skipped_gates.append(f"first2s_facemesh_t{eff_t}: {ferr}")
+                    first2s_samples.append({"t": eff_t, "y_mean": round(y_mean, 1), "error": ferr})
+                else:
+                    ok = bool(finfo and finfo.get("has_face") and finfo.get("face_width_pct", 0) >= airbags["first2s_min_face_width_pct"])
+                    if ok:
+                        face_ok_frames += 1
+                    first2s_samples.append({"t": eff_t, "y_mean": round(y_mean, 1), "face": finfo, "ok": ok})
+                    if finfo and finfo.get("has_face"):
+                        cv2.rectangle(bgr, (finfo["x"], finfo["y"]), (finfo["right"], finfo["bottom"]), (0, 220, 80), 4)
+                # Annotate tile
+                cv2.putText(
+                    bgr,
+                    f"t={eff_t:.2f}s face={'OK' if ok else 'NO'} Y={y_mean:.0f}",
+                    (28, 72),
+                    cv2.FONT_HERSHEY_SIMPLEX,
+                    1.5,
+                    (0, 255, 255),
+                    3,
+                )
+                tiles.append(cv2.resize(bgr, (360, 640)))
+
+        if len(tiles) == 4:
+            row1 = np.hstack([tiles[0], tiles[1]])
+            row2 = np.hstack([tiles[2], tiles[3]])
+            grid = np.vstack([row1, row2])
+            first2s_grid_path = check_dir / "safezone-first2s.png"
+            cv2.imwrite(str(first2s_grid_path), grid)
+
+        if any(s.get("error") for s in first2s_samples) and face_ok_frames < airbags["first2s_min_face_frames"]:
+            hard_failures.append("首 2 秒人脸模型未正常运行，无法确认 0.00s 真人出镜（禁止静默跳过）")
+        elif face_ok_frames < airbags["first2s_min_face_frames"]:
+            hard_failures.append(
+                f"首 2 秒真人出镜不足: 仅 {face_ok_frames}/4 帧检出主讲人脸（硬门禁 >= {airbags['first2s_min_face_frames']} 帧且脸宽 >= {airbags['first2s_min_face_width_pct']}%）"
+            )
+    except Exception as e:
+        skipped_gates.append(f"first2s_cv_check: {e}")
+        hard_failures.append(f"首 2 秒视觉检查异常（禁止静默放行）: {e}")
+
+    # 3. Airbag 2: Full-bleed Covers + Face No-Fly Zone + Local Contrast >= 4.5:1
+    covers_summary: dict[str, Any] = {}
+    eff_covers_dir = covers_dir
+    if eff_covers_dir is None and film_dir is not None:
+        cand_cd = film_dir.parent / "covers"
+        if cand_cd.is_dir():
+            eff_covers_dir = cand_cd
+
+    if eff_covers_dir and eff_covers_dir.is_dir():
+        try:
+            import cv2  # type: ignore
+
+            for pname, pspec in plat_cfg["platforms"].items():
+                matches = sorted(eff_covers_dir.glob(f"*{pspec['cover_suffix']}"))
+                if not matches:
+                    continue
+                cf = matches[0]
+                img = cv2.imread(str(cf))
+                if img is None:
+                    hard_failures.append(f"封面无法读取: {rel_path(cf)}")
+                    continue
+                ch, cw = img.shape[:2]
+                if (cw, ch) != (pspec["cover_width"], pspec["cover_height"]):
+                    hard_failures.append(
+                        f"[{pname}] 封面尺寸错误: {cw}x{ch} != {pspec['cover_width']}x{pspec['cover_height']}"
+                    )
+                finfo, ferr = _detect_face_box_bgr(img, qc_mod)
+                if ferr:
+                    skipped_gates.append(f"cover_face_{pname}: {ferr}")
+                # Check optional sibling cover HTML for Playwright Face No-Fly Zone + contrast
+                html_cand = cf.with_suffix(".html")
+                if not html_cand.is_file() and film_dir is not None:
+                    alt = film_dir.parent / "materials" / "covers" / cf.with_suffix(".html").name
+                    if alt.is_file():
+                        html_cand = alt
+                cover_rec: dict[str, Any] = {"file": rel_path(cf), "size": [cw, ch], "face": finfo}
+                if html_cand.is_file():
+                    dom_c, dom_err = _probe_dom_with_playwright(
+                        [{"id": pname, "file": str(html_cand.resolve()), "width": cw, "height": ch, "times": [None]}]
+                    )
+                    if dom_err or not dom_c:
+                        skipped_gates.append(f"cover_dom_{pname}: {dom_err}")
+                    else:
+                        tboxes = (dom_c.get(pname) or [{}])[0].get("boxes") or []
+                        total_area = sum(b["w"] * b["h"] for b in tboxes)
+                        area_r = total_area / float(cw * ch)
+                        cover_rec["title_area_ratio"] = round(area_r, 3)
+                        if area_r > airbags["cover_text_max_area_ratio"]:
+                            hard_failures.append(
+                                f"[{pname}] 封面标题面积超标({area_r:.1%} > {airbags['cover_text_max_area_ratio']:.0%})"
+                            )
+                        for b in tboxes:
+                            if pname == "douyin":
+                                crop = plat_cfg["douyin_profile_3x4_crop_1080x1920"]
+                                y_max = crop["y1"] - 20
+                                if b["y"] < crop["y0"] or b["bottom"] > y_max:
+                                    hard_failures.append(
+                                        f"[douyin] 封面标题越出主页 3:4 网格安全区 (y={b['y']}..{b['bottom']}, 需 {crop['y0']}..{y_max})"
+                                    )
+                            if finfo and finfo.get("has_face"):
+                                exp = airbags["face_no_fly_expand_ratio"]
+                                chin_exp = min(exp, 0.05)
+                                nf = {
+                                    "x": int(finfo["x"] - finfo["w"] * exp),
+                                    "y": int(finfo["y"] - finfo["h"] * exp),
+                                    "right": int(finfo["right"] + finfo["w"] * exp),
+                                    "bottom": int(finfo["bottom"] + finfo["h"] * chin_exp),
+                                }
+                                if _rect_intersection_area(b, nf) > 0:
+                                    hard_failures.append(f"[{pname}] 封面标题压住人脸禁飞区 (title={b['y']}..{b['bottom']}, face={nf['y']}..{nf['bottom']})")
+                            cr = _estimate_band_contrast(img, b)
+                            cover_rec["local_contrast"] = cr
+                            if cr < airbags["min_local_contrast_ratio"]:
+                                hard_failures.append(
+                                    f"[{pname}] 封面文字局部对比度不足({cr:.2f}:1 < {airbags['min_local_contrast_ratio']}:1)"
+                                )
+                covers_summary[pname] = cover_rec
+        except Exception as e:
+            skipped_gates.append(f"cover_cv_audit: {e}")
+
+    # 4. Airbag 3: Tiered publish.json compliance
+    pub_summary = None
+    if publish_json and publish_json.is_file():
+        pub_summary = audit_publish_v2(publish_json, ai_visual_count, hard_failures, warnings)
+
+    # 5. Airbag 4: Structured production-telemetry.json & qc-report.json
+    telemetry = {
+        "schema_version": "2.0",
+        "recorded_at": datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds"),
+        "qc_profile": "v2_human_first",
+        "batch_id": job_meta.get("batch_id"),
+        "job_id": job_meta.get("job_id"),
+        "account_group": job_meta.get("account_group"),
+        "engine_id": job_meta.get("engine_id"),
+        "source_sha256": job_meta.get("source_sha256"),
+        "shoot_session_id": job_meta.get("shoot_session_id"),
+        "allocation_mode": job_meta.get("allocation_mode"),
+        "duration_sec": round(duration, 2),
+        "first_voice_at_ms": first_voice_ms,
+        "first2s_face_ok_frames": face_ok_frames,
+        "ai_visual_count": ai_visual_count,
+        "skipped_gates": skipped_gates,
+        "passed": len(hard_failures) == 0,
+    }
+    (check_dir / "production-telemetry.json").write_text(
+        json.dumps(telemetry, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+
+    report = {
+        "mode": "audit-render",
+        "qc_profile": "v2_human_first",
+        "video": rel_path(video),
+        "duration_sec": round(duration, 2),
+        "resolution": [w, h],
+        "first_voice_at_ms": first_voice_ms,
+        "first2s_samples": first2s_samples,
+        "safezone_first2s": rel_path(first2s_grid_path) if first2s_grid_path else None,
+        "preflight": preflight_res,
+        "covers": covers_summary,
+        "publish": pub_summary,
+        "telemetry_path": rel_path(check_dir / "production-telemetry.json"),
+        "skipped_gates": skipped_gates,
+        "hard_failures": hard_failures,
+        "warnings": warnings,
+        "passed": len(hard_failures) == 0,
+    }
+    (check_dir / "qc-report.json").write_text(
+        json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    return report
+
+
+def snap_cut_points(media_path: Path, times: list[float], window_ms: int = 150) -> dict[str, Any]:
+    """Snap EDL cut timestamps to lowest-RMS quiet valley + nearest zero-crossing within +-window_ms."""
+    sr = 16000
+    win_s = max(0.03, window_ms / 1000.0)
+    snapped_results: list[dict[str, Any]] = []
+
+    for orig_t in times:
+        ss = max(0.0, orig_t - win_s)
+        dur = (orig_t + win_s) - ss
+        cmd = [
+            _ffmpeg_bin(),
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-ss",
+            f"{ss:.4f}",
+            "-t",
+            f"{dur:.4f}",
+            "-i",
+            str(media_path),
+            "-ac",
+            "1",
+            "-ar",
+            str(sr),
+            "-f",
+            "s16le",
+            "-",
+        ]
+        proc = subprocess.run(cmd, capture_output=True, timeout=20)
+        if proc.returncode != 0 or len(proc.stdout) < 64:
+            snapped_results.append({"original_sec": orig_t, "snapped_sec": orig_t, "delta_ms": 0.0, "note": "pcm_empty"})
+            continue
+        samples = array.array("h")
+        samples.frombytes(proc.stdout[: len(proc.stdout) - (len(proc.stdout) % 2)])
+        n = len(samples)
+        frame_len = max(80, int(sr * 0.01))  # 10ms RMS window
+        hop = max(40, frame_len // 2)
+        best_rms = float("inf")
+        best_idx = n // 2
+        for i in range(0, max(1, n - frame_len), hop):
+            seg = samples[i : i + frame_len]
+            rms = math.sqrt(sum(s * s for s in seg) / float(len(seg)))
+            if rms < best_rms:
+                best_rms = rms
+                best_idx = i + frame_len // 2
+        # Refine to nearest zero-crossing within +-5ms of valley center
+        zc_idx = best_idx
+        search_r = min(80, best_idx, n - 1 - best_idx)
+        for off in range(0, search_r):
+            for cand in (best_idx + off, best_idx - off):
+                if 0 < cand < n and ((samples[cand - 1] <= 0 <= samples[cand]) or (samples[cand - 1] >= 0 >= samples[cand])):
+                    zc_idx = cand
+                    break
+            else:
+                continue
+            break
+        snapped_t = round(ss + zc_idx / float(sr), 4)
+        rms_db = round(20.0 * math.log10(max(best_rms / 32768.0, 1e-6)), 1)
+        snapped_results.append(
+            {
+                "original_sec": orig_t,
+                "snapped_sec": snapped_t,
+                "delta_ms": round((snapped_t - orig_t) * 1000.0, 1),
+                "valley_rms_db": rms_db,
+            }
+        )
+
+    return {
+        "media": rel_path(media_path),
+        "window_ms": window_ms,
+        "recommended_crossfade_ms": 25,
+        "points": snapped_results,
+    }
+
+
+def audit_batch_v2(batch_manifest_path: Path) -> dict[str, Any]:
+    """Audit v2_human_first batch manifest for zero same-day audio overlap, cooldown, reuse enrichment & delivery integrity."""
+    manifest = json.loads(batch_manifest_path.read_text(encoding="utf-8"))
+    jobs = manifest.get("jobs") or []
+    cooldown = int(manifest.get("reuse_cooldown_days", 14))
+    hard_failures: list[str] = []
+    warnings: list[str] = []
+
+    seen_date_sha: dict[tuple[str, str], str] = {}
+    by_sha: dict[str, list[dict[str, Any]]] = {}
+    by_job_id: dict[str, dict[str, Any]] = {j["job_id"]: j for j in jobs if "job_id" in j}
+
+    for j in jobs:
+        jid = j.get("job_id", "?")
+        sched = str(j.get("scheduled_date") or "")
+        sha = str(j.get("source_sha256") or "")
+        if not sched or not sha:
+            hard_failures.append(f"[{jid}] 缺少 scheduled_date 或 source_sha256")
+            continue
+        k = (sched, sha)
+        if k in seen_date_sha:
+            hard_failures.append(
+                f"同日同音源撞车硬阻断: {seen_date_sha[k]} 与 {jid} 在 {sched} 共用相同原片 {sha[:12]}"
+            )
+        seen_date_sha[k] = jid
+        by_sha.setdefault(sha, []).append(j)
+
+        if j.get("reuse_enrichment_required"):
+            parent = by_job_id.get(str(j.get("reuse_of_job_id") or ""))
+            if parent and parent.get("engine_id") == j.get("engine_id"):
+                hard_failures.append(f"[{jid}] 复用任务必须切换不同引擎，当前与 {parent['job_id']} 同为 {j.get('engine_id')}")
+            if not j.get("supplementary_broll_required"):
+                hard_failures.append(f"[{jid}] 复用任务必须开启 supplementary_broll_required 补充真实素材")
+
+    # Cooldown verification across same sha within batch
+    for sha, jlist in by_sha.items():
+        if len(jlist) <= 1:
+            continue
+        sorted_j = sorted(jlist, key=lambda x: x["scheduled_date"])
+        for a, b in zip(sorted_j, sorted_j[1:]):
+            try:
+                da = date.fromisoformat(a["scheduled_date"][:10])
+                db = date.fromisoformat(b["scheduled_date"][:10])
+                gap = (db - da).days
+                if gap < cooldown:
+                    hard_failures.append(
+                        f"复用冷却期不足: {a['job_id']}({a['scheduled_date']}) -> {b['job_id']}({b['scheduled_date']}) 间隔 {gap} 天 < {cooldown} 天"
+                    )
+            except Exception:
+                warnings.append(f"日期解析失败: {a['job_id']} / {b['job_id']}")
+
+    # Verify latest delivery snapshot integrity by relative path (fixes bare filename overwrite bug)
+    batch_dir = batch_manifest_path.parent
+    latest_fp = batch_dir / "LATEST.txt"
+    delivery_checked = 0
+    if latest_fp.is_file():
+        ver_name = latest_fp.read_text(encoding="utf-8").strip()
+        del_dir = batch_dir / ver_name
+        if not del_dir.is_dir():
+            hard_failures.append(f"LATEST.txt 指向的交付目录不存在: {ver_name}")
+        else:
+            for j in jobs:
+                jd = svp_root() / j["job_dir"]
+                out_mp4s = sorted((jd / "output").glob("*.mp4")) if (jd / "output").is_dir() else []
+                for src_mp4 in out_mp4s:
+                    # Locate matching file inside scheduled_date folder
+                    cand_glob = list((del_dir / j["scheduled_date"]).rglob(src_mp4.name)) if (del_dir / j["scheduled_date"]).is_dir() else []
+                    if not cand_glob:
+                        hard_failures.append(f"交付快照缺失成片: {j['scheduled_date']}/.../{src_mp4.name}")
+                    else:
+                        if cand_glob[0].stat().st_size != src_mp4.stat().st_size:
+                            hard_failures.append(f"交付快照文件大小陈旧不一致: {rel_path(cand_glob[0])}")
+                        delivery_checked += 1
+
+    return {
+        "mode": "audit-batch",
+        "qc_profile": "v2_human_first",
+        "batch_id": manifest.get("batch_id"),
+        "jobs_count": len(jobs),
+        "unique_sources": len(by_sha),
+        "delivery_files_verified": delivery_checked,
+        "hard_failures": hard_failures,
+        "warnings": warnings,
+        "passed": len(hard_failures) == 0,
+    }

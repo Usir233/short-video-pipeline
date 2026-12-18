@@ -78,12 +78,66 @@ def rel_to_root(path: Path | str | None) -> str | None:
         return p.as_posix()
 
 
+def _read_explicit_job_meta(path_hint: Path) -> dict[str, Any]:
+    """Walk up to 4 parent directories looking for explicit `job.json` or `run.json` metadata."""
+    cur = path_hint.resolve()
+    if cur.is_file():
+        cur = cur.parent
+    root = svp_root()
+    for _ in range(5):
+        for name in ("job.json", "run.json"):
+            cand = cur / name
+            if cand.is_file():
+                try:
+                    data = json.loads(cand.read_text(encoding="utf-8"))
+                    if isinstance(data, dict):
+                        return data
+                except Exception:
+                    pass
+        if cur == root or cur.parent == cur:
+            break
+        cur = cur.parent
+    return {}
+
+
+GROUP_TO_SLOT: dict[str, str] = {
+    "g0": "master",
+    "g1": "v1",
+    "g2": "v2",
+    "g3": "v3",
+    "g4": "v4",
+}
+
+
 def infer_batch_and_slot(path_hint: Path | str | None, explicit_batch: str = "", explicit_slot: str = "") -> tuple[str, str]:
-    """Infer `(batch_id, slot_id)` from `runs/<run_id>/(master|variants/vN-...)` when not explicitly passed."""
+    """Infer `(batch_id, slot_id)` from explicit `job.json`/`run.json`, v2 batch paths, or legacy Entry E paths.
+
+    Avoids ephemeral `pid-<pid>` fallback whenever a deterministic job/directory identity exists,
+    preventing cross-process self-collision in `asset-claims.json` and `flow-workspaces.json`.
+    """
     batch_id = explicit_batch.strip()
     slot_id = explicit_slot.strip()
     if path_hint:
-        norm = Path(path_hint).resolve().as_posix()
+        p = Path(path_hint)
+        meta = _read_explicit_job_meta(p)
+        if not batch_id:
+            batch_id = str(meta.get("batch_id") or meta.get("run_id") or "").strip()
+        if not slot_id:
+            slot_id = str(
+                meta.get("job_id")
+                or meta.get("slot_id")
+                or GROUP_TO_SLOT.get(str(meta.get("account_group") or "").strip().lower(), "")
+                or ""
+            ).strip()
+
+        norm = p.resolve().as_posix()
+        m_batch = re.search(r"/runs/batches/([^/]+)(?:/([^/]+))?", norm)
+        if m_batch:
+            if not batch_id:
+                batch_id = m_batch.group(1)
+            if not slot_id and m_batch.group(2) and m_batch.group(2) not in {"jobs", "delivery"}:
+                slot_id = m_batch.group(2)
+
         m_run = re.search(r"/runs/([^/]+)(?:/|$)", norm)
         if m_run and not batch_id:
             batch_id = m_run.group(1)
@@ -94,7 +148,20 @@ def infer_batch_and_slot(path_hint: Path | str | None, explicit_batch: str = "",
                 m_var = re.search(r"/variants/(v\d+[^/]*)", norm)
                 if m_var:
                     slot_id = m_var.group(1).split("-", 1)[0].lower()
-    return (batch_id or "default-batch", slot_id or f"pid-{os.getpid()}")
+                else:
+                    m_grp = re.search(r"/(G[0-4](?:-[^/]+)?)(?:/|$)", norm, re.IGNORECASE)
+                    if m_grp:
+                        slot_id = m_grp.group(1)
+                    else:
+                        # Deterministic fallback from nearest non-generic folder name
+                        cur = p.resolve()
+                        if cur.is_file():
+                            cur = cur.parent
+                        for part in reversed(cur.parts):
+                            if part.lower() not in {"film", "assets", "materials", "output", "covers", "script", "publish"}:
+                                slot_id = part
+                                break
+    return (batch_id or "default-batch", slot_id or "single")
 
 
 CANONICAL_SLOT_PREFIXES: dict[str, str] = {
@@ -655,6 +722,20 @@ def claim_asset_entry(
         batches = _load_claims_unlocked()
         items = batches.setdefault(batch_id, [])
 
+        # For `sfx` in large v2 batches, enforce rolling window (last 5 distinct slots) so the 97-file local
+        # SFX library never exhausts during multi-week 15+ clip batches while still blocking sibling collisions.
+        sfx_recent_slots: set[str] = set()
+        if norm_type == "sfx":
+            seen_slots_ordered: list[str] = []
+            for ex in reversed(items):
+                if (ex.get("asset_type") or "") == "sfx":
+                    sl = str(ex.get("slot") or "")
+                    if sl and sl != slot_id and sl not in seen_slots_ordered:
+                        seen_slots_ordered.append(sl)
+                        if len(seen_slots_ordered) >= 5:
+                            break
+            sfx_recent_slots = set(seen_slots_ordered)
+
         for existing in items:
             same_slot = bool(slot_id) and existing.get("slot") == slot_id
             same_slot_shot = same_slot and shot_id and existing.get("shot_id") == shot_id
@@ -663,6 +744,10 @@ def claim_asset_entry(
             # Within the SAME slot, allow reusing its own exclusive sfx/bgm/image across multiple beats
             if same_slot and norm_type in {"sfx", "bgm", "image"}:
                 continue
+            # Outside rolling SFX window in large batches, permit safe SFX rotation
+            if norm_type == "sfx" and (existing.get("asset_type") or "") == "sfx":
+                if str(existing.get("slot") or "") not in sfx_recent_slots:
+                    continue
 
             if key and existing.get("key") == key:
                 return {
@@ -897,6 +982,9 @@ def cmd_render(args: argparse.Namespace) -> int:
         pre_cmd = [sys.executable, str(qc_script), "preflight-film", "--film-dir", str(film_dir)]
         if args.style and args.style != "auto":
             pre_cmd += ["--style", args.style]
+        qc_prof = getattr(args, "qc_profile", "auto") or "auto"
+        if qc_prof != "auto":
+            pre_cmd += ["--qc-profile", qc_prof]
         pre_proc = subprocess.run(pre_cmd, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
         if pre_proc.returncode != 0:
             print(
@@ -1033,6 +1121,12 @@ def main() -> int:
     p_ren.add_argument("--loudness", default="-15", help="默认 -15 LUFS 留足 -3dBTP 余量，防单遍 loudnorm 贴墙限幅")
     p_ren.add_argument("--workers", default="auto", help="auto(默认双跑=3/独占=4) 或显式整数 1..6")
     p_ren.add_argument("--style", default="auto", help="传给 preflight-film 的槽位风格")
+    p_ren.add_argument(
+        "--qc-profile",
+        choices=["auto", "v1_legacy", "v2_human_first"],
+        default="auto",
+        help="透传给 preflight-film 的质检配置档（默认 auto 按 job.json/run.json 自动判断）",
+    )
     p_ren.add_argument("--skip-preflight", action="store_true", help="跳过前置 preflight-film 静态预检")
     p_ren.add_argument("--owner", default="")
     p_ren.add_argument("--timeout", type=float, default=1800.0)

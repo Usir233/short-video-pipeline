@@ -1,0 +1,17 @@
+# Human-First Lightweight Visual Engines (`assets/engines/`, Profile: `v2_human_first`)
+
+本目录取代旧版重模板 `assets/motion-kit/`（旧目录仅保留给 `--qc-profile v1_legacy` 历史回滚），围绕 **「`0.00s` 满屏真人开口为主体 + 共享基础骨架 + 5 套底层渲染机制互异的轻量前景工艺 + 全出血口语化封面」** 重建 `G0–G4` 五大账号引擎：
+
+| 引擎目录 | 绑定账号组与 IP | 底层视觉渲染机制（互异） | 调色 LUT | 面积与留存硬红线 |
+|---|---|---|---|---|
+| `doc-lens/` | `G0` · 跨境AI十亿增长局 | **CSS 3D 光学景深微倾浮窗**（`perspective` 光学微倾实证/数字片 + 柔和呼吸焦段） | `master-editorial.cube` | `0.00s` 全出血真人；浮窗面积 `≤20%`，零全屏卡片/零低模 3D |
+| `ink-stroke/` | `G1` · 时奕聊AI经营 | **SVG 动态手绘马克笔路径渲染**（`stroke-dashoffset` 圈画/荧光下划线/口语批注，零底框） | `v1-crisp-contrast.cube` | `0.00s` 全出血真人；零撕纸挡脸/零假演播室抠像 |
+| `split-ledger/` | `G2` · 辰奕AI经营实战 | **实体推演局部对照条**（仅算账/对比时短暂 `1.5–2.5s` 轻量双栏对照条，说完即回全屏真人；**彻底弃用旧全屏暖纸 `02-v2`**） | `v2-warm-paper.cube` | `0.00s` 全出血真人；零 184px 小圆头像/零全屏 6 格白板 |
+| `freeze-clash/` | `G3` · 老郑AI经营实战 | **双态抽色定格 + 矢量红笔划除 + 胶片灼烧微闪切**（在真人原帧触发 `0.5–0.8s` 抽色定格交锋，彻底废除 2.1s 无人蓝底红叉 PPT 片头） | `tech-keynote.cube` | `0.00s` 全出血真人；零无人静态前导卡/零百叶窗扫描线 |
+| `film-halation/` | `G4` · 老郑AI经营论 | **Canvas 2D 24fps 银盐细颗粒 + 暗房 Halation 光晕衬线字**（纯确定性胶片质感与轻柔光晕金句） | `v3-obsidian-film.cube` | `0.00s` 全出血真人；零黑遮幅窄条/零无脸空镜冷开 |
+
+## 共用铁律
+1. **单一字幕源**：5 套引擎的 `overlay.html` 严禁自绘口播字幕，所有口播字幕统一归口 `scenes/subtitles.html`（由各引擎 `subtitles.html` 模板驱动）。
+2. **纯 `window.film.frame(t)` 确定性**：零 `setTimeout` / `setInterval` / `requestAnimationFrame` / CSS `transition`。
+3. **单向平台 UI 避让 + 面部禁飞区**：所有浮层与全出血封面自动读取 `faceBox` 与平台 UI 禁区（顶栏 `y<150`、右栏 `x>936 & y∈[840,1540]`、底栏 `y>1560`），绝不压人物眼眉口鼻，也不再强迫左侧无意义对称缩进 `135px`。
+4. **默认零 AI 视觉素材**：主流程 `ai_visual_count = 0`（Google Flow 退为显式 Opt-In），保住真人 B2B 信任度。

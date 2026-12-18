@@ -1,0 +1,89 @@
+{
+  "schema_version": "2.0",
+  "default_qc_profile": "v2_human_first",
+  "accounts": {
+    "G0": {
+      "slot_id": "master",
+      "legacy_prefix": "00-master",
+      "ip_name": "跨境AI十亿增长局",
+      "audience": "年销千万至十亿级跨境电商老板与高管",
+      "angle": "宏观趋势、组织升级与增长大盘",
+      "engine_id": "doc-lens",
+      "engine_name": "商业纪实景深引擎",
+      "lut": "master-editorial.cube",
+      "sfx_pool": "G0_doc_lens",
+      "legacy_style": "S01",
+      "legacy_cover": "C1",
+      "conversion_posture": "authority_series_and_profile"
+    },
+    "G1": {
+      "slot_id": "v1",
+      "legacy_prefix": "01-v1",
+      "ip_name": "时奕聊AI经营",
+      "audience": "处于AI试水与踩坑期的中小企业老板与运营负责人",
+      "angle": "犀利痛点直击、一线成本反差与快节奏破题",
+      "engine_id": "ink-stroke",
+      "engine_name": "高反差手绘批注引擎",
+      "lut": "v1-crisp-contrast.cube",
+      "sfx_pool": "G1_ink_stroke",
+      "legacy_style": "S02",
+      "legacy_cover": "C2",
+      "conversion_posture": "diagnostic_comment_and_dm"
+    },
+    "G2": {
+      "slot_id": "v2",
+      "legacy_prefix": "02-v2",
+      "ip_name": "辰奕AI经营实战",
+      "audience": "追求AI落地算账与ROI测算的业务操盘手与创始人",
+      "angle": "经营账本拆解、前后实测对比与方法模型",
+      "engine_id": "split-ledger",
+      "engine_name": "实体推演对照引擎",
+      "lut": "v2-warm-paper.cube",
+      "sfx_pool": "G2_split_ledger",
+      "legacy_style": "S03",
+      "legacy_cover": "C3",
+      "conversion_posture": "ledger_comparison_and_consultation"
+    },
+    "G3": {
+      "slot_id": "v3",
+      "legacy_prefix": "03-v3",
+      "ip_name": "老郑AI经营实战",
+      "audience": "已买AI工具但落地卡壳的实战派老板与部门负责人",
+      "angle": "误区证伪、反常识纠偏与一线操盘避坑",
+      "engine_id": "freeze-clash",
+      "engine_name": "双态定格交锋引擎",
+      "lut": "tech-keynote.cube",
+      "sfx_pool": "G3_freeze_clash",
+      "legacy_style": "S08",
+      "legacy_cover": "C5",
+      "conversion_posture": "myth_buster_comment_and_dm"
+    },
+    "G4": {
+      "slot_id": "v4",
+      "legacy_prefix": "04-v4",
+      "ip_name": "老郑AI经营论",
+      "audience": "关注长期组织演进与周期本质的企业创始人",
+      "angle": "商业周期规律、组织人性与沉稳独白洞察",
+      "engine_id": "film-halation",
+      "engine_name": "电影暗房呼吸引擎",
+      "lut": "v3-obsidian-film.cube",
+      "sfx_pool": "G4_film_halation",
+      "legacy_style": "S04",
+      "legacy_cover": "C4",
+      "conversion_posture": "founder_resonance_and_profile"
+    }
+  },
+  "allocation_defaults": {
+    "delivery_grouping": "by_publish_date",
+    "same_day_same_source_allowed": false,
+    "reuse_cooldown_days": 14,
+    "shoot_session_stagger_days": 2,
+    "reuse_requirements": {
+      "require_different_engine": true,
+      "require_opening_rewrite_or_recut": true,
+      "require_real_supplementary_broll": true,
+      "max_opening_5s_text_similarity": 0.40
+    },
+    "sfx_rolling_window_per_account": 5
+  }
+}

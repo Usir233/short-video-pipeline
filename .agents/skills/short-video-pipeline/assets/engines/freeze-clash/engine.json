@@ -1,0 +1,23 @@
+{
+  "engine_id": "freeze-clash",
+  "account_group": "G3",
+  "ip_name": "老郑AI经营实战",
+  "rendering_mechanism": "desaturate_freeze_red_slash_and_film_burn",
+  "lut": "tech-keynote.cube",
+  "first_frame_mode": "full_bleed_speaker_0s",
+  "ai_visual_default": false,
+  "max_overlay_area_ratio": 0.20,
+  "speaker_scale_range": [1.00, 1.14],
+  "preferred_asl_sec": [3.0, 5.8],
+  "subtitle_grammar": {
+    "font_family": "\"Noto Sans SC\", \"Bahnschrift\", sans-serif",
+    "base_color": "#F3F7FC",
+    "highlight_color": "#38BDF8",
+    "danger_color": "#FF4D3A",
+    "anchor_top_px": 1380,
+    "emphasis_motion": "crisp_snap"
+  },
+  "cover_style": "full_bleed_myth_slash_verdict",
+  "allowed_transitions": ["hard_cut", "film_burn_flash_0.18s"],
+  "forbidden_patterns": ["faceless_ppt_pre_intro", "venetian_scanlines", "cutout_big_text_backdrop", "top_third_solid_cover_slab"]
+}

@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1080, height=1920">
+<title>v2_human_first · Unified Single-Source Subtitle Renderer (5 Engine Skins)</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; width: 1080px; height: 1920px;
+    background: transparent; overflow: hidden;
+  }
+  /* One-sided right-rail UI avoidance (right >= 150px, left = 64px) OR centered UI-safe band */
+  #sub-wrap {
+    position: absolute;
+    left: 64px;
+    right: 156px;
+    top: 1385px;
+    text-align: center;
+    pointer-events: none;
+  }
+  #sub-line {
+    display: inline-block;
+    max-width: 100%;
+    line-height: 1.26;
+    font-size: 46px;
+    font-weight: 700;
+    color: #FFFFFF;
+    text-shadow: 0 3px 16px rgba(0, 0, 0, 0.92), 0 1px 4px rgba(0, 0, 0, 0.98);
+  }
+  /* Skin 1: doc-lens (G0) */
+  body.skin-doc-lens #sub-line {
+    font-family: "Noto Sans SC", "PingFang SC", sans-serif;
+    color: #F7F5EE;
+  }
+  body.skin-doc-lens .hi {
+    font-family: "Noto Serif SC", "STZhongsong", serif;
+    color: #F5B82E; font-weight: 900;
+  }
+  /* Skin 2: ink-stroke (G1) */
+  body.skin-ink-stroke #sub-line {
+    font-family: "Noto Sans SC", "Microsoft YaHei", sans-serif;
+    font-size: 50px; font-weight: 900; color: #FFFFFF;
+    text-shadow:
+      -3px -3px 0 #101216, 3px -3px 0 #101216,
+      -3px  3px 0 #101216, 3px  3px 0 #101216,
+      0 8px 20px rgba(0, 0, 0, 0.80);
+  }
+  body.skin-ink-stroke .hi {
+    color: #FFE033;
+    display: inline-block;
+  }
+  /* Skin 3: split-ledger (G2) */
+  body.skin-split-ledger #sub-line {
+    font-family: "Noto Sans SC", "PingFang SC", sans-serif;
+    color: #FAF6EE; font-weight: 700;
+  }
+  body.skin-split-ledger .hi {
+    color: #F5C26B;
+    border-bottom: 4px solid #E67E45;
+    padding-bottom: 2px;
+  }
+  /* Skin 4: freeze-clash (G3) */
+  body.skin-freeze-clash #sub-line {
+    font-family: "Noto Sans SC", "Bahnschrift", sans-serif;
+    font-size: 47px; font-weight: 800; color: #F3F7FC;
+  }
+  body.skin-freeze-clash .hi {
+    color: #38BDF8; font-weight: 900;
+  }
+  body.skin-freeze-clash .warn {
+    color: #FF4D3A; font-weight: 900;
+  }
+  /* Skin 5: film-halation (G4) */
+  body.skin-film-halation #sub-line {
+    font-family: "Noto Serif SC", "STZhongsong", serif;
+    font-size: 44px; font-weight: 600; letter-spacing: 2px;
+    color: #F2ECE1;
+    text-shadow: 0 0 18px rgba(235, 168, 72, 0.35), 0 4px 16px rgba(0, 0, 0, 0.94);
+  }
+  body.skin-film-halation .hi {
+    color: #E2BE74; font-weight: 700;
+  }
+</style>
+</head>
+<body>
+<div id="sub-wrap" data-qc-subtitle="true"><span id="sub-line"></span></div>
+<script src="./engine-core.js"></script>
+<script>
+(function () {
+  const cfg = SVPEngine.readConfig({
+    engineId: "doc-lens",
+    topPx: 1385,
+    cues: []
+  });
+  document.body.className = 'skin-' + (cfg.engineId || 'doc-lens');
+  const wrap = document.getElementById('sub-wrap');
+  wrap.style.top = (cfg.topPx || 1385) + 'px';
+  const line = document.getElementById('sub-line');
+
+  function escHtml(s) {
+    return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  function renderCueText(cue) {
+    let html = escHtml(cue.text || '');
+    const ems = cue.highlights || cue.em || [];
+    for (let i = 0; i < ems.length; i++) {
+      const w = escHtml(ems[i]);
+      if (w) html = html.replace(w, '<span class="hi">' + w + '</span>');
+    }
+    const warns = cue.warns || [];
+    for (let j = 0; j < warns.length; j++) {
+      const ww = escHtml(warns[j]);
+      if (ww) html = html.replace(ww, '<span class="warn">' + ww + '</span>');
+    }
+    return html;
+  }
+
+  window.film = {
+    ready: SVPEngine.waitAssetsReady(),
+    frame: function (t) {
+      const cues = cfg.cues || [];
+      let active = null;
+      for (let i = 0; i < cues.length; i++) {
+        if (t >= cues[i].start && t < cues[i].end) {
+          active = cues[i];
+          break;
+        }
+      }
+      if (!active) {
+        line.innerHTML = '';
+        wrap.style.opacity = '0';
+        return;
+      }
+      wrap.style.opacity = '1';
+      line.innerHTML = renderCueText(active);
+      if (cfg.engineId === 'ink-stroke') {
+        const p = SVPEngine.easeOutBack(SVPEngine.invLerp(active.start, active.start + 0.16, t), 1.4);
+        const sc = SVPEngine.lerp(0.94, 1.0, p);
+        wrap.style.transform = 'scale(' + sc.toFixed(4) + ')';
+      } else {
+        wrap.style.transform = 'none';
+      }
+    }
+  };
+})();
+</script>
+</body>
+</html>

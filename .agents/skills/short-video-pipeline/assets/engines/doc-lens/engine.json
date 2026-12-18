@@ -1,0 +1,23 @@
+{
+  "engine_id": "doc-lens",
+  "account_group": "G0",
+  "ip_name": "跨境AI十亿增长局",
+  "rendering_mechanism": "css_3d_optical_depth_slate",
+  "lut": "master-editorial.cube",
+  "first_frame_mode": "full_bleed_speaker_0s",
+  "ai_visual_default": false,
+  "max_overlay_area_ratio": 0.20,
+  "speaker_scale_range": [1.00, 1.08],
+  "preferred_asl_sec": [4.5, 7.5],
+  "subtitle_grammar": {
+    "font_family": "\"Noto Sans SC\", \"PingFang SC\", sans-serif",
+    "accent_font_family": "\"Noto Serif SC\", \"STZhongsong\", serif",
+    "base_color": "#F7F5EE",
+    "highlight_color": "#F5B82E",
+    "anchor_top_px": 1390,
+    "align": "left_or_center_ui_safe"
+  },
+  "cover_style": "full_bleed_obsidian_ribbon",
+  "allowed_transitions": ["hard_cut", "subtle_luma_dip_0.15s"],
+  "forbidden_patterns": ["webgl_lowpoly_3d", "cutout_speaker_stage", "faceless_pre_intro", "top_third_solid_cover_slab"]
+}

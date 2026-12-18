@@ -1,5 +1,11 @@
 # OpenFilm 特效与动态视觉设计规范（VFX & Motion Graphics Playbook）
 
+> **⚠️ `v2_human_first` 当前默认标准（优先执行，详见 [v2-human-first.md](v2-human-first.md) 与 [assets/engines/README.md](../assets/engines/README.md)）**：
+> - **5 套轻量引擎替代旧 `assets/motion-kit/`**：`G0` `doc-lens`（CSS 3D 光学景深微倾浮窗）、`G1` `ink-stroke`（SVG 动态手绘马克笔路径）、`G2` `split-ledger`（短暂 `1.5–2.5s` 局部对照条，彻底弃用旧全屏暖纸）、`G3` `freeze-clash`（真人原帧 `0.5–0.8s` 抽色定格+红笔划除+胶片微闪切）、`G4` `film-halation`（Canvas 2D 24fps 银盐颗粒+暗房光晕衬线字）；
+> - **单向 UI 避让取代 `540px` 双侧窄笼**：取消左侧无意义 `135px` 对称缩进与 `1fps` X 轴像素对称扫描；改为 Playwright 真实 DOM `getBoundingClientRect()` 单向避让平台顶栏（`y<150`）、右侧互动栏（`x>936 & y∈[840,1540]`）与底栏（`y>1560`），同屏零重叠、正文浮层总面积 `≤22%`；
+> - **单一字幕源**：全系字幕统一归口 `assets/engines/subtitles-v2.html`（`scenes/subtitles.html`），前景 `overlay.html` 严禁自绘口播字幕；常规真人成片默认关闭 `--of-cutout: 1` 抠像（避免发丝绿边与底板双头重影冲突）；
+> - 下文旧 `540px` 双侧居中硬框、旧 `motion-kit/` 抠像底板与 `SUB1–SUB6` 阶梯条款仅适用于 `--qc-profile v1_legacy` 回滚。
+
 本文件专门定义本工作区短视频的**「视觉特效、动态图形、光学调色、人像合成、转场、无框字幕与声画材质耦合」**全套工艺标准（共 **7 大类 · 42 项具体特效规则**），全部基于本工作区 OpenFilm `0.1` 协议（`node_modules/openfilm/plugins/film/SPEC.md`）原生能力实现，零外部全局依赖。
 
 关于十大剪辑风格（`S01–S10`）、开篇钩子（`H1–H6`）、气口精剪（`D1–D5`）与镜头构图拓扑（`L1–L7`），请先阅读姊妹规范 [editing-styles.md](editing-styles.md)。

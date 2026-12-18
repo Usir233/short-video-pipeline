@@ -1,0 +1,97 @@
+{
+  "schema_version": "2.0",
+  "video_spec": {
+    "width": 1080,
+    "height": 1920,
+    "fps": 30,
+    "target_video_bitrate_mbps": [8, 10],
+    "audio_codec": "aac",
+    "audio_sample_rate": 48000,
+    "audio_min_bitrate_kbps": 128,
+    "target_lufs": -14.0,
+    "max_true_peak_dbtp": -1.0
+  },
+  "required_fixed_tag": "CAIO",
+  "corporate_slogan_enabled": false,
+  "corporate_slogan_text": "用AI重构经营，让企业持续增长",
+  "ai_visual_default_enabled": false,
+  "cover_ip_header_enabled": false,
+  "ui_exclusion_zones_1080x1920": {
+    "top_status_bar": { "x0": 0, "y0": 0, "x1": 1080, "y1": 150 },
+    "right_action_rail": { "x0": 936, "y0": 840, "x1": 1080, "y1": 1540 },
+    "bottom_caption_bar": { "x0": 0, "y0": 1560, "x1": 1080, "y1": 1920 }
+  },
+  "douyin_profile_3x4_crop_1080x1920": {
+    "y0": 240,
+    "y1": 1680,
+    "note": "Full-bleed 9:16 cover text must stay inside y=240..1660 so 3:4 profile grid never chops title text."
+  },
+  "v2_safety_airbags": {
+    "first_voice_max_ms": 350,
+    "first2s_sample_times_sec": [0.10, 0.50, 1.00, 1.80],
+    "first2s_min_face_frames": 2,
+    "first2s_min_face_width_pct": 14.0,
+    "video_overlay_max_area_ratio": 0.22,
+    "cover_text_max_area_ratio": 0.28,
+    "min_local_contrast_ratio": 4.5,
+    "face_no_fly_expand_ratio": 0.15,
+    "max_speaker_scale_normal": 1.14,
+    "max_speaker_scale_closeup": 1.04,
+    "closeup_span_v_threshold": 0.38
+  },
+  "platforms": {
+    "douyin": {
+      "cover_width": 1080,
+      "cover_height": 1920,
+      "cover_aspect": "9:16",
+      "cover_suffix": "-douyin.png",
+      "title_max_chars": 30,
+      "title_front_search_window": [10, 15],
+      "desc_recommended_chars": [30, 65],
+      "desc_max_lines": 2,
+      "desc_hard_max_chars": 2000,
+      "topics_min": 3,
+      "topics_max": 5,
+      "conversion_endpoints": [
+        "主页简介与置顶合集承接（引导关注追更系列合集）",
+        "置顶诊断式三选一首评（引导老板暴露企业阶段，人工私信跟进）",
+        "企业号/创作者主页私信与合规服务组件"
+      ]
+    },
+    "xhs": {
+      "cover_width": 1242,
+      "cover_height": 1660,
+      "cover_aspect": "3:4",
+      "cover_suffix": "-xhs.png",
+      "title_max_chars": 20,
+      "title_recommended_max_chars": 18,
+      "title_front_search_window": [13, 16],
+      "desc_recommended_chars": [350, 750],
+      "desc_hard_max_chars": 1000,
+      "topics_min": 5,
+      "topics_max": 10,
+      "conversion_endpoints": [
+        "五段式搜索友好结构化干货（提升搜索长尾收录与收藏）",
+        "痛点自查追问置顶首评（引导精准老板留言场景与规模）",
+        "主页定位与合规站内私信/群聊组件承接"
+      ]
+    },
+    "shipinhao": {
+      "cover_width": 1080,
+      "cover_height": 1440,
+      "cover_aspect": "3:4",
+      "cover_suffix": "-shipinhao.png",
+      "title_min_chars": 6,
+      "title_max_chars": 16,
+      "title_no_spaces_strict": true,
+      "desc_hard_max_chars": 1000,
+      "topics_min": 2,
+      "topics_max": 3,
+      "conversion_endpoints": [
+        "高管圈/老板朋友圈转发体面感文案与专题连载",
+        "微信生态原生服务组件/企业微信客服/留资卡手动挂载提醒",
+        "评论区同行诊断问答人工承接"
+      ]
+    }
+  }
+}

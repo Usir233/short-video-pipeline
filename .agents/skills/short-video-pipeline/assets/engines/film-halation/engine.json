@@ -1,0 +1,22 @@
+{
+  "engine_id": "film-halation",
+  "account_group": "G4",
+  "ip_name": "老郑AI经营论",
+  "rendering_mechanism": "canvas2d_24fps_silver_grain_and_optical_halation",
+  "lut": "v3-obsidian-film.cube",
+  "first_frame_mode": "full_bleed_speaker_0s",
+  "ai_visual_default": false,
+  "max_overlay_area_ratio": 0.16,
+  "speaker_scale_range": [1.00, 1.06],
+  "preferred_asl_sec": [4.8, 8.2],
+  "subtitle_grammar": {
+    "font_family": "\"Noto Serif SC\", \"STZhongsong\", serif",
+    "base_color": "#F2ECE1",
+    "highlight_color": "#E2BE74",
+    "anchor_top_px": 1430,
+    "letter_spacing_px": 2.0
+  },
+  "cover_style": "full_bleed_darkroom_halation_serif",
+  "allowed_transitions": ["hard_cut", "soft_dip_0.22s"],
+  "forbidden_patterns": ["letterbox_black_bars", "faceless_stock_cold_open", "ui_cards", "top_third_solid_cover_slab"]
+}

@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>doc-lens · Full-Bleed Obsidian Ribbon Cover</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; width: 100vw; height: 100vh;
+    overflow: hidden; background: #0C1016;
+    font-family: "Noto Sans SC", "PingFang SC", sans-serif;
+  }
+  #photo {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    object-fit: cover; object-position: 50% 24%;
+    filter: contrast(1.05) saturate(0.95);
+  }
+  #scrim {
+    position: absolute; inset: 0; pointer-events: none;
+    background: linear-gradient(to bottom, rgba(8,12,18,0.18) 0%, rgba(8,12,18,0) 42%, rgba(8,12,18,0.72) 100%);
+  }
+  /* Clean editorial obsidian ribbon inspired by real B2B viral interviews: zero top-third solid slab, zero IP header */
+  #ribbon {
+    position: absolute; left: 0; width: 100%;
+    padding: 26px 56px 30px 56px;
+    background: rgba(8, 11, 16, 0.88);
+    border-top: 3px solid #F5B82E;
+  }
+  .qualifier {
+    font-size: 32px; font-weight: 700; color: #F5B82E;
+    letter-spacing: 1px; margin-bottom: 10px;
+  }
+  .line1 {
+    font-size: 98px; font-weight: 900; line-height: 1.12;
+    color: #DCE8F7; letter-spacing: -1px;
+  }
+  .line2 {
+    font-size: 98px; font-weight: 900; line-height: 1.14;
+    color: #FFFFFF; letter-spacing: -1px; margin-top: 4px;
+  }
+</style>
+</head>
+<body>
+<img id="photo" alt="portrait">
+<div id="scrim"></div>
+<div id="ribbon" data-qc-cover-title="true">
+  <div class="qualifier" id="qualifier"></div>
+  <div class="line1" id="line1"></div>
+  <div class="line2" id="line2"></div>
+</div>
+<script src="../engine-core.js"></script>
+<script>
+(function () {
+  const cfg = SVPEngine.readConfig({
+    image: "",
+    objectPosition: "50% 24%",
+    qualifier: "",
+    line1: "AI部门到底",
+    line2: "背不背销售业绩",
+    crownTopPx: null,
+    chinBottomPx: null,
+    forceZone: "lower"
+  });
+  const W = window.innerWidth || 1080;
+  const H = window.innerHeight || 1920;
+  const photo = document.getElementById('photo');
+  if (cfg.image) photo.src = cfg.image;
+  photo.style.objectPosition = cfg.objectPosition || '50% 24%';
+
+  const band = SVPEngine.resolveCoverBand({
+    width: W, height: H,
+    crownTopPx: cfg.crownTopPx, chinBottomPx: cfg.chinBottomPx,
+    forceZone: cfg.forceZone
+  });
+  const ribbon = document.getElementById('ribbon');
+  ribbon.style.top = band.topPx + 'px';
+
+  const scale = W / 1080;
+  const qEl = document.getElementById('qualifier');
+  const l1 = document.getElementById('line1');
+  const l2 = document.getElementById('line2');
+  qEl.textContent = cfg.qualifier || '';
+  qEl.style.display = cfg.qualifier ? 'block' : 'none';
+  qEl.style.fontSize = Math.round(32 * scale) + 'px';
+
+  const maxChars = Math.max((cfg.line1 || '').length, (cfg.line2 || '').length, 4);
+  const basePx = Math.min(104, Math.floor((W - 120) / (maxChars * 1.04)));
+  l1.style.fontSize = basePx + 'px';
+  l2.style.fontSize = basePx + 'px';
+  l1.textContent = cfg.line1 || '';
+  l2.textContent = cfg.line2 || '';
+})();
+</script>
+</body>
+</html>

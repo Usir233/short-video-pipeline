@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>split-ledger · Full-Bleed Editorial Ledger Cover</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; width: 100vw; height: 100vh;
+    overflow: hidden; background: #161310;
+    font-family: "Noto Serif SC", "STZhongsong", "Noto Sans SC", serif;
+  }
+  #photo {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    object-fit: cover; object-position: 50% 24%;
+    filter: contrast(1.04) saturate(0.98) sepia(0.06);
+  }
+  #scrim {
+    position: absolute; inset: 0; pointer-events: none;
+    background: linear-gradient(to bottom, rgba(20,16,12,0.22) 0%, rgba(20,16,12,0) 40%, rgba(16,13,10,0.82) 100%);
+  }
+  #card {
+    position: absolute; left: 56px; right: 56px;
+    padding: 24px 28px;
+    background: rgba(20, 17, 14, 0.78);
+    border-top: 2px solid #E67E45;
+    border-bottom: 1px solid rgba(250, 244, 232, 0.28);
+  }
+  .kicker {
+    font-family: "Noto Sans SC", sans-serif;
+    font-size: 30px; font-weight: 700; color: #F5C26B;
+    margin-bottom: 10px;
+  }
+  .l1, .l2 {
+    font-weight: 900; line-height: 1.15; color: #FAF6EE;
+  }
+  .l2 {
+    margin-top: 6px;
+    color: #F8D59B;
+  }
+</style>
+</head>
+<body>
+<img id="photo" alt="portrait">
+<div id="scrim"></div>
+<div id="card" data-qc-cover-title="true">
+  <div class="kicker" id="kicker"></div>
+  <div class="l1" id="line1"></div>
+  <div class="l2" id="line2"></div>
+</div>
+<script src="../engine-core.js"></script>
+<script>
+(function () {
+  const cfg = SVPEngine.readConfig({
+    image: "",
+    objectPosition: "50% 24%",
+    kicker: "给跨境老板算笔实在账",
+    line1: "AI投了钱算不出回报",
+    line2: "先核清这三项基线",
+    crownTopPx: null,
+    chinBottomPx: null,
+    forceZone: "lower"
+  });
+  const W = window.innerWidth || 1080;
+  const H = window.innerHeight || 1920;
+  const photo = document.getElementById('photo');
+  if (cfg.image) photo.src = cfg.image;
+  photo.style.objectPosition = cfg.objectPosition || '50% 24%';
+
+  const band = SVPEngine.resolveCoverBand({
+    width: W, height: H,
+    crownTopPx: cfg.crownTopPx, chinBottomPx: cfg.chinBottomPx,
+    forceZone: cfg.forceZone
+  });
+  const card = document.getElementById('card');
+  card.style.top = band.topPx + 'px';
+
+  const kEl = document.getElementById('kicker');
+  kEl.textContent = cfg.kicker || '';
+  kEl.style.display = cfg.kicker ? 'block' : 'none';
+
+  const maxChars = Math.max((cfg.line1 || '').length, (cfg.line2 || '').length, 4);
+  const fs = Math.min(96, Math.floor((W - 176) / (maxChars * 1.05)));
+  const l1 = document.getElementById('line1');
+  const l2 = document.getElementById('line2');
+  l1.style.fontSize = fs + 'px';
+  l2.style.fontSize = fs + 'px';
+  l1.textContent = cfg.line1 || '';
+  l2.textContent = cfg.line2 || '';
+})();
+</script>
+</body>
+</html>

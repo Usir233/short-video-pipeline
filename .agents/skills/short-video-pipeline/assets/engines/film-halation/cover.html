@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>film-halation · Full-Bleed Darkroom Halation Cover</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; width: 100vw; height: 100vh;
+    overflow: hidden; background: #0B0A08;
+    font-family: "Noto Serif SC", "STZhongsong", serif;
+  }
+  #photo {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    object-fit: cover; object-position: 50% 24%;
+    filter: contrast(1.07) saturate(0.88);
+  }
+  #scrim {
+    position: absolute; inset: 0; pointer-events: none;
+    background:
+      radial-gradient(ellipse at 50% 42%, rgba(0,0,0,0) 35%, rgba(8,6,4,0.62) 100%),
+      linear-gradient(to bottom, rgba(8,6,4,0.16) 0%, rgba(8,6,4,0) 44%, rgba(8,6,4,0.86) 100%);
+  }
+  #title {
+    position: absolute; left: 56px; right: 56px;
+    text-align: center;
+  }
+  .l1, .l2 {
+    font-weight: 700; line-height: 1.18; letter-spacing: 4px;
+    text-shadow: 0 0 26px rgba(235, 168, 72, 0.52), 0 6px 24px rgba(0, 0, 0, 0.92);
+  }
+  .l1 { color: #F7F1E3; }
+  .l2 { color: #E8C47A; margin-top: 8px; }
+</style>
+</head>
+<body>
+<img id="photo" alt="portrait">
+<div id="scrim"></div>
+<div id="title" data-qc-cover-title="true">
+  <div class="l1" id="line1"></div>
+  <div class="l2" id="line2"></div>
+</div>
+<script src="../engine-core.js"></script>
+<script>
+(function () {
+  const cfg = SVPEngine.readConfig({
+    image: "",
+    objectPosition: "50% 24%",
+    line1: "你以为缺的是AI工具",
+    line2: "其实缺的是定规则的人",
+    crownTopPx: null,
+    chinBottomPx: null,
+    forceZone: "lower"
+  });
+  const W = window.innerWidth || 1080;
+  const H = window.innerHeight || 1920;
+  const photo = document.getElementById('photo');
+  if (cfg.image) photo.src = cfg.image;
+  photo.style.objectPosition = cfg.objectPosition || '50% 24%';
+
+  const band = SVPEngine.resolveCoverBand({
+    width: W, height: H,
+    crownTopPx: cfg.crownTopPx, chinBottomPx: cfg.chinBottomPx,
+    forceZone: cfg.forceZone
+  });
+  const title = document.getElementById('title');
+  title.style.top = band.topPx + 'px';
+
+  const maxChars = Math.max((cfg.line1 || '').length, (cfg.line2 || '').length, 4);
+  const fs = Math.min(92, Math.floor((W - 128) / (maxChars * 1.12)));
+  const l1 = document.getElementById('line1');
+  const l2 = document.getElementById('line2');
+  l1.style.fontSize = fs + 'px';
+  l2.style.fontSize = fs + 'px';
+  l1.textContent = cfg.line1 || '';
+  l2.textContent = cfg.line2 || '';
+})();
+</script>
+</body>
+</html>

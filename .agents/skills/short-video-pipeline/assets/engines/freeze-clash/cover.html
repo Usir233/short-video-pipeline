@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>freeze-clash · Full-Bleed Myth-Slash Cover</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; width: 100vw; height: 100vh;
+    overflow: hidden; background: #090D14;
+    font-family: "Noto Sans SC", "Bahnschrift", sans-serif;
+  }
+  #photo {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    object-fit: cover; object-position: 50% 22%;
+    filter: contrast(1.08) saturate(0.92);
+  }
+  #scrim {
+    position: absolute; inset: 0; pointer-events: none;
+    background: linear-gradient(to bottom, rgba(6,10,18,0.28) 0%, rgba(6,10,18,0) 38%, rgba(6,10,18,0.84) 100%);
+  }
+  #clash {
+    position: absolute; left: 56px; right: 56px;
+    padding: 20px 26px;
+    background: linear-gradient(90deg, rgba(8,14,24,0.86), rgba(8,14,24,0.68));
+    border-left: 6px solid #38BDF8;
+  }
+  .myth {
+    display: inline-block; position: relative;
+    font-size: 36px; font-weight: 700; color: rgba(235, 242, 250, 0.80);
+    margin-bottom: 10px; padding: 0 8px;
+  }
+  .myth::after {
+    content: ""; position: absolute; left: 0; right: 0; top: 52%;
+    height: 6px; background: #FF4D3A; transform: rotate(-2deg);
+  }
+  .l1 { font-weight: 900; line-height: 1.14; color: #FFFFFF; }
+  .l2 { font-weight: 900; line-height: 1.14; color: #38BDF8; margin-top: 6px; }
+</style>
+</head>
+<body>
+<img id="photo" alt="portrait">
+<div id="scrim"></div>
+<div id="clash" data-qc-cover-title="true">
+  <div class="myth" id="myth"></div>
+  <div class="l1" id="line1"></div>
+  <div class="l2" id="line2"></div>
+</div>
+<script src="../engine-core.js"></script>
+<script>
+(function () {
+  const cfg = SVPEngine.readConfig({
+    image: "",
+    objectPosition: "50% 22%",
+    myth: "先拿流程压业务配合",
+    line1: "推AI先压流程必卡死",
+    line2: "先送小工具赢信任",
+    crownTopPx: null,
+    chinBottomPx: null,
+    forceZone: "lower"
+  });
+  const W = window.innerWidth || 1080;
+  const H = window.innerHeight || 1920;
+  const photo = document.getElementById('photo');
+  if (cfg.image) photo.src = cfg.image;
+  photo.style.objectPosition = cfg.objectPosition || '50% 22%';
+
+  const band = SVPEngine.resolveCoverBand({
+    width: W, height: H,
+    crownTopPx: cfg.crownTopPx, chinBottomPx: cfg.chinBottomPx,
+    forceZone: cfg.forceZone
+  });
+  const clash = document.getElementById('clash');
+  clash.style.top = band.topPx + 'px';
+
+  const mEl = document.getElementById('myth');
+  mEl.textContent = cfg.myth || '';
+  mEl.style.display = cfg.myth ? 'inline-block' : 'none';
+
+  const maxChars = Math.max((cfg.line1 || '').length, (cfg.line2 || '').length, 4);
+  const fs = Math.min(96, Math.floor((W - 172) / (maxChars * 1.05)));
+  const l1 = document.getElementById('line1');
+  const l2 = document.getElementById('line2');
+  l1.style.fontSize = fs + 'px';
+  l2.style.fontSize = fs + 'px';
+  l1.textContent = cfg.line1 || '';
+  l2.textContent = cfg.line2 || '';
+})();
+</script>
+</body>
+</html>

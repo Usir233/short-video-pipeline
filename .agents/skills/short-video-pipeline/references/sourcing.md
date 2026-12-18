@@ -1,5 +1,10 @@
 # 热点与素材寻源指南（最优方案）
 
+> **⚠️ `v2_human_first` 默认素材策略变更（详见 [v2-human-first.md](v2-human-first.md) 与 [config/platforms.json](../config/platforms.json)）**：
+> - **默认关闭 Google Flow AI 视觉生成（`ai_visual_default_enabled: false`）**：为免除每批数百步串行浏览器瓶颈并避免给真人商业老板号贴上平台「AI 生成」声明标签，真人出镜商业口播**默认不走 Google Flow 生图/生视频**（降级为仅当用户显式开启或做纯概念无出镜片时的 Opt-In 通道）；
+> - **默认纯真实资产栈**：主画面为全出血实拍真人 + 按需 Pixabay 竖屏实拍空镜（`fetch_asset.py stock`）/ 官方新闻与真实工具界面实抓（`fetch_asset.py news-page`）+ 本地 CC0 商用配乐与 97 条滚动拟音池（`svp_concurrency.py` 已改同批近 5 槽滚动防撞，不再耗尽拟音库）；
+> - **脱敏真实实证库（`assets/proof-vault/proof-manifest.json`）**：预留给未来脱敏客户案例入库，当前为空时严格零伪造降级，严禁 AI 合成假客户后台。
+
 本文件记录本工作区经过实测对比后选定的**国内外热点寻源**与**分场景素材寻源**方案。所有能力均基于**零新增重型仓库、零常驻额外服务**的原则设计，全部通过两个零外部依赖脚本（复用工作区现有 `playwright-core`、`browsers/ms-playwright/`、`rea-video/.venv` 内的 `yt-dlp`、`ffmpeg`，不依赖 CreatorHub 运行）直接调用：
 
 - 热点拉取：`.agents/skills/short-video-pipeline/scripts/fetch_trends.py`
