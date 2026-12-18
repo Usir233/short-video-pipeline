@@ -541,20 +541,49 @@ def cmd_deliver(args: argparse.Namespace) -> int:
     pending_count = 0
     now_iso = datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
 
+    # Detect if any (date, account_group) has >1 job so we know whether to add a sub-folder
+    date_acct_counts: dict[tuple[str, str], int] = {}
+    for j in manifest.get("jobs", []):
+        k_da = (j.get("scheduled_date") or "unscheduled", j.get("account_group") or "")
+        date_acct_counts[k_da] = date_acct_counts.get(k_da, 0) + 1
+
+    cover_cn_map = {
+        "-douyin.png": "抖音封面.png",
+        "-xhs.png": "小红书封面.png",
+        "-shipinhao.png": "视频号封面.png",
+        "douyin.png": "抖音封面.png",
+        "xhs.png": "小红书封面.png",
+        "shipinhao.png": "视频号封面.png",
+    }
+    group_sort_idx = {"G0": 0, "G1": 1, "G2": 2, "G3": 3, "G4": 4}
+    group_num_prefix = {"G0": "00", "G1": "01", "G2": "02", "G3": "03", "G4": "04"}
+
     for j in manifest.get("jobs", []):
         sched = j.get("scheduled_date") or "unscheduled"
         jd = svp_root() / j["job_dir"]
-        acct_folder = f"{j['account_group']}-{safe_slug(j['ip_name'], 24)}"
-        dest_job_dir = delivery_dir / sched / acct_folder / j["job_id"]
+        acct_prefix = group_num_prefix.get(j["account_group"], "99")
+        ip_clean = safe_slug(j["ip_name"], 28)
+        acct_folder = f"{acct_prefix}-{ip_clean}"
+        clip_stem = safe_slug(Path(j.get("source_clip") or j["job_id"]).stem, 36)
+        multi_same_day = date_acct_counts.get((sched, j.get("account_group") or ""), 1) > 1
+        rel_folder = f"delivery-v{next_ver}/{sched}/{acct_folder}"
+        dest_job_dir = batch_dir / rel_folder
         mp4s = sorted((jd / "output").glob("*.mp4")) if (jd / "output").is_dir() else []
         covers = sorted((jd / "covers").glob("*.png")) if (jd / "covers").is_dir() else []
         pub_json = jd / "publish" / "publish.json"
         copy_md = jd / "publish" / "copy.md"
+        human_mp4_name = f"{acct_folder}-{clip_stem}.mp4"
+        copy_out_name = f"{acct_folder}-{clip_stem}-文案与标签.md" if multi_same_day else "文案与标签.md"
 
         entry_summary = {
             "job_id": j["job_id"],
+            "account_group": j["account_group"],
             "acct_folder": acct_folder,
-            "account": f"{j['account_group']} · {j['ip_name']}",
+            "ip_name": j["ip_name"],
+            "clip_stem": clip_stem,
+            "rel_folder": rel_folder,
+            "mp4_name": human_mp4_name,
+            "account": acct_folder,
             "engine_id": j["engine_id"],
             "mode": j["allocation_mode"],
             "ready": bool(mp4s),
@@ -563,20 +592,24 @@ def cmd_deliver(args: argparse.Namespace) -> int:
 
         if mp4s:
             delivered_count += 1
-            for f in mp4s:
-                dst = dest_job_dir / f.name
+            for idx_m, f in enumerate(mp4s):
+                out_name = human_mp4_name if idx_m == 0 else f"{acct_folder}-{clip_stem}-{idx_m + 1}.mp4"
+                dst = dest_job_dir / out_name
                 _link_or_copy(f, dst)
                 entry_summary["files"].append(rel_path(dst))
             for f in covers:
-                dst = dest_job_dir / f.name
+                fn_low = f.name.lower()
+                cn_suf = next((v for k, v in cover_cn_map.items() if fn_low.endswith(k)), f.name)
+                cov_out = f"{acct_folder}-{clip_stem}-{cn_suf}" if cn_suf != f.name else f"{acct_folder}-{f.name}"
+                dst = dest_job_dir / cov_out
                 _link_or_copy(f, dst)
                 entry_summary["files"].append(rel_path(dst))
             if copy_md.is_file():
-                dst = dest_job_dir / "copy.md"
+                dst = dest_job_dir / copy_out_name
                 _link_or_copy(copy_md, dst)
                 entry_summary["files"].append(rel_path(dst))
             elif pub_json.is_file():
-                dst = dest_job_dir / "publish.json"
+                dst = dest_job_dir / (f"{acct_folder}-{clip_stem}-publish.json" if multi_same_day else "publish.json")
                 _link_or_copy(pub_json, dst)
                 entry_summary["files"].append(rel_path(dst))
 
@@ -607,23 +640,25 @@ def cmd_deliver(args: argparse.Namespace) -> int:
 
     # Write human-friendly date-grouped PUBLISH-CHECKLIST.md
     lines = [
-        f"# 批次按日发片交付清单（{manifest['batch_id']} · delivery-v{next_ver}）",
+        f"# 按日发片交付总表（{manifest['batch_id']} · delivery-v{next_ver}）",
         "",
         f"- **生成时间**：{now_iso}",
         f"- **已就绪成片**：{delivered_count} / {len(manifest.get('jobs', []))}（待渲染：{pending_count}）",
-        "- **使用方式**：每天只需打开对应 `YYYY-MM-DD/` 目录，按账号文件夹逐一手动上传视频、封面与文案，严禁跨日混发同一原片。",
-        "- **主页与转化配套提醒**：发片前确认账号主页简介写明目标客群与服务方向；视频号按需在发布页手动挂载企业微信客服/原生服务组件；发后立即复制 `copy.md` 中的诊断式三选一首评置顶并人工及时回复高意向评论。",
+        "- **怎么发（无套娃直发）**：每天只打开当天 `YYYY-MM-DD/` 文件夹，里面直接平铺 **`00-跨境AI十亿增长局` ～ `04-老郑AI经营论`** 5 个账号文件夹，进去直接上传成片 `.mp4`、3 张平台中文封面和 `文案与标签.md` 即可。",
+        "- **转化与置顶提醒**：发前确认主页简介写清目标客群；视频号可在发布页手动挂企微客服/留资组件；发后立刻把 `文案与标签.md` 里的「首评置顶」发出并置顶。",
         "",
     ]
     for sched in sorted(by_date.keys()):
         lines.append(f"## 发布日：{sched}")
         lines.append("")
-        lines.append("| 账号 | 引擎 | 分配模式 | 状态 | 目录路径 |")
-        lines.append("|---|---|---|---|---|")
-        for it in by_date[sched]:
+        lines.append("| 发到哪个号 | 视频主题 | 风格引擎 | 状态 | 交付文件夹 | 成片文件 |")
+        lines.append("|---|---|---|---|---|---|")
+        day_items = sorted(by_date[sched], key=lambda x: group_sort_idx.get(x["account_group"], 99))
+        for it in day_items:
             st = "就绪" if it["ready"] else "待完成"
-            rel_d = f"delivery-v{next_ver}/{sched}/{it['acct_folder']}/{it['job_id']}"
-            lines.append(f"| {it['account']} | `{it['engine_id']}` | `{it['mode']}` | {st} | `{rel_d}` |")
+            lines.append(
+                f"| **{it['acct_folder']}** | {it['clip_stem']} | `{it['engine_id']}` | {st} | `{it['rel_folder']}` | `{it['mp4_name']}` |"
+            )
         lines.append("")
 
     (delivery_dir / "PUBLISH-CHECKLIST.md").write_text("\n".join(lines), encoding="utf-8")

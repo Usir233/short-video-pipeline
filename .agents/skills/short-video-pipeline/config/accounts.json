@@ -82,7 +82,7 @@
     "delivery_grouping": "by_publish_date",
     "same_day_same_source_allowed": false,
     "reuse_cooldown_days": 14,
-    "shoot_session_stagger_days": 2,
+    "shoot_session_stagger_days": 0,
     "reuse_requirements": {
       "require_different_engine": true,
       "require_opening_rewrite_or_recut": true,

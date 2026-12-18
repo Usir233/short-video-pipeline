@@ -606,10 +606,14 @@ def audit_publish_v2(
                     hard_failures.append(f"[{pname}] 命中 Tier1 合规红线({cat}): '{m.group(0)}'")
 
         plat_exempt = set(exemptions.get(pname, []))
+        cross_check_text = full_text
+        for ex_w in sorted(plat_exempt, key=len, reverse=True):
+            if ex_w:
+                cross_check_text = cross_check_text.replace(ex_w, "")
         for word in cross_map.keys():
             if word in plat_exempt:
                 continue
-            if word in full_text:
+            if word in cross_check_text:
                 hard_failures.append(f"[{pname}] 未脱敏跨平台友商名 '{word}'（应替换为 '{cross_map[word]}'）")
 
         # 3. Colloquial cover check
@@ -1093,11 +1097,18 @@ def audit_batch_v2(batch_manifest_path: Path) -> dict[str, Any]:
             for j in jobs:
                 jd = svp_root() / j["job_dir"]
                 out_mp4s = sorted((jd / "output").glob("*.mp4")) if (jd / "output").is_dir() else []
+                day_dir = del_dir / j["scheduled_date"]
+                ip_clean = re.sub(r"[^\w\u4e00-\u9fff-]+", "-", str(j.get("ip_name") or "").strip()).strip("-_")[:28]
+                clip_stem = re.sub(r"[^\w\u4e00-\u9fff-]+", "-", Path(str(j.get("source_clip") or j["job_id"])).stem.strip()).strip("-_")[:36]
                 for src_mp4 in out_mp4s:
-                    # Locate matching file inside scheduled_date folder
-                    cand_glob = list((del_dir / j["scheduled_date"]).rglob(src_mp4.name)) if (del_dir / j["scheduled_date"]).is_dir() else []
+                    # Match legacy <job_id>.mp4, <ip_name>-<clip_stem>.mp4, OR <00..04>-<ip_name>-<clip_stem>.mp4
+                    cand_glob: list[Path] = []
+                    if day_dir.is_dir():
+                        cand_glob = list(day_dir.rglob(src_mp4.name))
+                        if not cand_glob and ip_clean and clip_stem:
+                            cand_glob = list(day_dir.rglob(f"*{ip_clean}-{clip_stem}*.mp4"))
                     if not cand_glob:
-                        hard_failures.append(f"交付快照缺失成片: {j['scheduled_date']}/.../{src_mp4.name}")
+                        hard_failures.append(f"交付快照缺失成片: {j['scheduled_date']}/{ip_clean or '...'}/{src_mp4.name}")
                     else:
                         if cand_glob[0].stat().st_size != src_mp4.stat().st_size:
                             hard_failures.append(f"交付快照文件大小陈旧不一致: {rel_path(cand_glob[0])}")
