@@ -10,10 +10,19 @@
     background: transparent; overflow: hidden;
   }
   canvas { display: block; width: 1080px; height: 1920px; }
+  #phrase-qc-box {
+    position: absolute;
+    pointer-events: none;
+    background: transparent;
+    color: transparent;
+    overflow: hidden;
+    opacity: 0;
+  }
 </style>
 </head>
 <body>
 <canvas id="cv" width="1080" height="1920"></canvas>
+<div id="phrase-qc-box" data-qc-overlay="true"></div>
 <script src="../engine-core.js"></script>
 <script>
 (function () {
@@ -27,6 +36,7 @@
 
   const cv = document.getElementById('cv');
   const ctx = cv.getContext('2d');
+  const qcBox = document.getElementById('phrase-qc-box');
   const W = 1080, H = 1920;
 
   function drawGrain(stepIdx) {
@@ -59,13 +69,15 @@
     ctx.font = '700 54px "Noto Serif SC", "STZhongsong", serif';
     // Subtle darkroom contrast feather behind phrase
     const tw = Math.min(820, ctx.measureText(text).width + 96);
-    const bg = ctx.createLinearGradient(W * 0.5 - tw * 0.5, y, W * 0.5 + tw * 0.5, y);
+    const boxLeft = W * 0.5 - tw * 0.5;
+    const boxTop = y - 42;
+    const bg = ctx.createLinearGradient(boxLeft, y, boxLeft + tw, y);
     bg.addColorStop(0, 'rgba(8,7,6,0)');
     bg.addColorStop(0.2, 'rgba(8,7,6,' + (0.58 * alpha).toFixed(3) + ')');
     bg.addColorStop(0.8, 'rgba(8,7,6,' + (0.58 * alpha).toFixed(3) + ')');
     bg.addColorStop(1, 'rgba(8,7,6,0)');
     ctx.fillStyle = bg;
-    ctx.fillRect(W * 0.5 - tw * 0.5, y - 42, tw, 84);
+    ctx.fillRect(boxLeft, boxTop, tw, 84);
 
     // Warm optical halation bloom pass
     ctx.globalAlpha = alpha * 0.55;
@@ -81,6 +93,7 @@
     ctx.fillStyle = '#F7F1E3';
     ctx.fillText(text, W * 0.5, y);
     ctx.restore();
+    return { x: Math.round(boxLeft), y: Math.round(boxTop), w: Math.round(tw), h: 84 };
   }
 
   window.film = {
@@ -90,13 +103,29 @@
       drawVignette();
       drawGrain(Math.floor(SVPEngine.stepFps(t, 24) * 24));
 
+      let activeRect = null;
+      let activeAlpha = 0;
+      let activeText = '';
       for (let i = 0; i < (cfg.phrases || []).length; i++) {
         const p = cfg.phrases[i];
         const env = SVPEngine.windowEnvelope(t, p.start, p.end, 0.34, 0.30);
         if (env.active) {
-          drawHalationPhrase(p.text || '', p.y || 270, env.alpha);
+          activeText = p.text || '';
+          activeAlpha = env.alpha;
+          activeRect = drawHalationPhrase(activeText, p.y || 270, env.alpha);
           break;
         }
+      }
+      if (activeRect && activeAlpha > 0.05) {
+        qcBox.style.left = activeRect.x + 'px';
+        qcBox.style.top = activeRect.y + 'px';
+        qcBox.style.width = activeRect.w + 'px';
+        qcBox.style.height = activeRect.h + 'px';
+        qcBox.style.opacity = activeAlpha.toFixed(4);
+        qcBox.textContent = activeText;
+      } else {
+        qcBox.style.opacity = '0';
+        qcBox.textContent = '';
       }
     }
   };

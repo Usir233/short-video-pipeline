@@ -11,7 +11,7 @@
 | `film-halation/` | `G4` · 老郑AI经营论 | **Canvas 2D 24fps 银盐细颗粒 + 暗房 Halation 光晕衬线字**（纯确定性胶片质感与轻柔光晕金句） | `v3-obsidian-film.cube` | `0.00s` 全出血真人；零黑遮幅窄条/零无脸空镜冷开 |
 
 ## 共用铁律
-1. **单一字幕源**：5 套引擎的 `overlay.html` 严禁自绘口播字幕，所有口播字幕统一归口 `scenes/subtitles.html`（由各引擎 `subtitles.html` 模板驱动）。
+1. **单一字幕源**：5 套引擎的 `overlay.html` 严禁自绘口播字幕，所有口播字幕统一归口 `scenes/subtitles.html`（由统一单源字幕模板 `assets/engines/subtitles-v2.html` 按 `engineId` 切换 5 套皮肤驱动）。
 2. **纯 `window.film.frame(t)` 确定性**：零 `setTimeout` / `setInterval` / `requestAnimationFrame` / CSS `transition`。
 3. **单向平台 UI 避让 + 面部禁飞区**：所有浮层与全出血封面自动读取 `faceBox` 与平台 UI 禁区（顶栏 `y<150`、右栏 `x>936 & y∈[840,1540]`、底栏 `y>1560`），绝不压人物眼眉口鼻，也不再强迫左侧无意义对称缩进 `135px`。
 4. **默认零 AI 视觉素材**：主流程 `ai_visual_count = 0`（Google Flow 退为显式 Opt-In），保住真人 B2B 信任度。

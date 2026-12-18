@@ -79,12 +79,12 @@ def rel_to_root(path: Path | str | None) -> str | None:
 
 
 def _read_explicit_job_meta(path_hint: Path) -> dict[str, Any]:
-    """Walk up to 4 parent directories looking for explicit `job.json` or `run.json` metadata."""
+    """Walk up to 7 parent directories looking for explicit `job.json` or `run.json` metadata."""
     cur = path_hint.resolve()
     if cur.is_file():
         cur = cur.parent
     root = svp_root()
-    for _ in range(5):
+    for _ in range(7):
         for name in ("job.json", "run.json"):
             cand = cur / name
             if cand.is_file():
@@ -131,6 +131,12 @@ def infer_batch_and_slot(path_hint: Path | str | None, explicit_batch: str = "",
             ).strip()
 
         norm = p.resolve().as_posix()
+        m_batch_job = re.search(r"/runs/batches/([^/]+)/jobs/([^/]+)", norm)
+        if m_batch_job:
+            if not batch_id:
+                batch_id = m_batch_job.group(1)
+            if not slot_id:
+                slot_id = m_batch_job.group(2)
         m_batch = re.search(r"/runs/batches/([^/]+)(?:/([^/]+))?", norm)
         if m_batch:
             if not batch_id:

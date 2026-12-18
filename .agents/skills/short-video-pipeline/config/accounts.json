@@ -12,6 +12,7 @@
       "engine_name": "商业纪实景深引擎",
       "lut": "master-editorial.cube",
       "sfx_pool": "G0_doc_lens",
+      "sfx_slot_key": "00-master",
       "legacy_style": "S01",
       "legacy_cover": "C1",
       "conversion_posture": "authority_series_and_profile"
@@ -26,6 +27,7 @@
       "engine_name": "高反差手绘批注引擎",
       "lut": "v1-crisp-contrast.cube",
       "sfx_pool": "G1_ink_stroke",
+      "sfx_slot_key": "01-v1",
       "legacy_style": "S02",
       "legacy_cover": "C2",
       "conversion_posture": "diagnostic_comment_and_dm"
@@ -40,6 +42,7 @@
       "engine_name": "实体推演对照引擎",
       "lut": "v2-warm-paper.cube",
       "sfx_pool": "G2_split_ledger",
+      "sfx_slot_key": "02-v2",
       "legacy_style": "S03",
       "legacy_cover": "C3",
       "conversion_posture": "ledger_comparison_and_consultation"
@@ -54,6 +57,7 @@
       "engine_name": "双态定格交锋引擎",
       "lut": "tech-keynote.cube",
       "sfx_pool": "G3_freeze_clash",
+      "sfx_slot_key": "03-v3",
       "legacy_style": "S08",
       "legacy_cover": "C5",
       "conversion_posture": "myth_buster_comment_and_dm"
@@ -68,6 +72,7 @@
       "engine_name": "电影暗房呼吸引擎",
       "lut": "v3-obsidian-film.cube",
       "sfx_pool": "G4_film_halation",
+      "sfx_slot_key": "04-v4",
       "legacy_style": "S04",
       "legacy_cover": "C4",
       "conversion_posture": "founder_resonance_and_profile"

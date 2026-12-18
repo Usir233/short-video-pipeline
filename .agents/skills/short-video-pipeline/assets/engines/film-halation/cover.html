@@ -11,30 +11,37 @@
     overflow: hidden; background: #0B0A08;
     font-family: "Noto Serif SC", "STZhongsong", serif;
   }
+  #bg-blur {
+    position: absolute; inset: -32px; width: calc(100% + 64px); height: calc(100% + 64px);
+    object-fit: cover; object-position: 50% 28%;
+    filter: blur(34px) brightness(0.42) saturate(0.84);
+    display: none;
+  }
   #photo {
     position: absolute; inset: 0; width: 100%; height: 100%;
-    object-fit: cover; object-position: 50% 24%;
+    object-fit: cover; object-position: 50% 28%;
     filter: contrast(1.07) saturate(0.88);
   }
   #scrim {
     position: absolute; inset: 0; pointer-events: none;
     background:
       radial-gradient(ellipse at 50% 42%, rgba(0,0,0,0) 35%, rgba(8,6,4,0.62) 100%),
-      linear-gradient(to bottom, rgba(8,6,4,0.16) 0%, rgba(8,6,4,0) 44%, rgba(8,6,4,0.86) 100%);
+      linear-gradient(to bottom, rgba(8,6,4,0.16) 0%, rgba(8,6,4,0) 44%, rgba(8,6,4,0.68) 64%, rgba(8,6,4,0.92) 100%);
   }
   #title {
-    position: absolute; left: 56px; right: 56px;
+    position: absolute; left: 52px; right: 52px;
     text-align: center;
   }
   .l1, .l2 {
-    font-weight: 700; line-height: 1.18; letter-spacing: 4px;
-    text-shadow: 0 0 26px rgba(235, 168, 72, 0.52), 0 6px 24px rgba(0, 0, 0, 0.92);
+    font-weight: 700; line-height: 1.18; letter-spacing: 3px;
+    text-shadow: 0 0 26px rgba(235, 168, 72, 0.56), 0 6px 24px rgba(0, 0, 0, 0.96);
   }
   .l1 { color: #F7F1E3; }
   .l2 { color: #E8C47A; margin-top: 8px; }
 </style>
 </head>
 <body>
+<img id="bg-blur" alt="">
 <img id="photo" alt="portrait">
 <div id="scrim"></div>
 <div id="title" data-qc-cover-title="true">
@@ -46,7 +53,8 @@
 (function () {
   const cfg = SVPEngine.readConfig({
     image: "",
-    objectPosition: "50% 24%",
+    objectPosition: "50% 28%",
+    cropMode: "auto",
     line1: "你以为缺的是AI工具",
     line2: "其实缺的是定规则的人",
     crownTopPx: null,
@@ -55,26 +63,37 @@
   });
   const W = window.innerWidth || 1080;
   const H = window.innerHeight || 1920;
+  const bgEl = document.getElementById('bg-blur');
   const photo = document.getElementById('photo');
-  if (cfg.image) photo.src = cfg.image;
-  photo.style.objectPosition = cfg.objectPosition || '50% 24%';
-
-  const band = SVPEngine.resolveCoverBand({
-    width: W, height: H,
-    crownTopPx: cfg.crownTopPx, chinBottomPx: cfg.chinBottomPx,
-    forceZone: cfg.forceZone
-  });
   const title = document.getElementById('title');
-  title.style.top = band.topPx + 'px';
 
   const maxChars = Math.max((cfg.line1 || '').length, (cfg.line2 || '').length, 4);
-  const fs = Math.min(92, Math.floor((W - 128) / (maxChars * 1.12)));
+  const fs = Math.min(Math.round(92 * (W / 1080)), Math.floor((W - 124) / (maxChars * 1.10)));
   const l1 = document.getElementById('line1');
   const l2 = document.getElementById('line2');
   l1.style.fontSize = fs + 'px';
   l2.style.fontSize = fs + 'px';
   l1.textContent = cfg.line1 || '';
   l2.textContent = cfg.line2 || '';
+
+  function placeBand(estChin) {
+    const band = SVPEngine.resolveCoverBand({
+      width: W, height: H,
+      boxHeightPx: title.offsetHeight || 230,
+      crownTopPx: cfg.crownTopPx,
+      chinBottomPx: typeof cfg.chinBottomPx === 'number' ? cfg.chinBottomPx : estChin,
+      forceZone: cfg.forceZone
+    });
+    title.style.top = band.topPx + 'px';
+  }
+  placeBand(null);
+
+  const readyP = SVPEngine.applyFullBleedPortrait(bgEl, photo, {
+    image: cfg.image, objectPosition: cfg.objectPosition, cropMode: cfg.cropMode, width: W, height: H
+  }).then(function (res) {
+    placeBand(res.estimatedChinPx);
+  });
+  window.film = { ready: readyP, frame: function () {} };
 })();
 </script>
 </body>

@@ -198,19 +198,58 @@ def cmd_plan(args: argparse.Namespace) -> int:
     )
     daily_cap = max(1, int(args.daily_per_account))
 
-    # Historical ledger state: source_sha -> list of {account_group, date, engine_id, job_id}
-    hist_by_sha: dict[str, list[dict[str, Any]]] = {}
+    # Historical ledger state: coalesce by (batch_id, job_id) so `published_confirmed`
+    # overrides the planned `scheduled_date` with the real `published_at` date.
+    coalesced: dict[tuple[str, str], dict[str, Any]] = {}
+    anonymous_recs: list[dict[str, Any]] = []
     for rec in load_ledger_records():
-        sha = str(rec.get("source_sha256") or "")
+        sha = str(rec.get("source_sha256") or "").strip()
+        bid = str(rec.get("batch_id") or "").strip()
+        jid = str(rec.get("job_id") or "").strip()
+        eff_date = _parse_iso_date(str(rec.get("published_at") or rec.get("scheduled_date") or ""))
+        if bid and jid:
+            prev = coalesced.get((bid, jid))
+            if prev is None:
+                coalesced[(bid, jid)] = {
+                    "source_sha256": sha,
+                    "account_group": rec.get("account_group"),
+                    "date": eff_date,
+                    "engine_id": rec.get("engine_id"),
+                    "job_id": jid,
+                }
+            else:
+                if sha:
+                    prev["source_sha256"] = sha
+                if rec.get("account_group"):
+                    prev["account_group"] = rec.get("account_group")
+                if rec.get("engine_id"):
+                    prev["engine_id"] = rec.get("engine_id")
+                if rec.get("event") == "published_confirmed" and eff_date is not None:
+                    prev["date"] = eff_date
+                elif prev["date"] is None and eff_date is not None:
+                    prev["date"] = eff_date
+        elif sha:
+            anonymous_recs.append(
+                {
+                    "source_sha256": sha,
+                    "account_group": rec.get("account_group"),
+                    "date": eff_date,
+                    "engine_id": rec.get("engine_id"),
+                    "job_id": jid,
+                }
+            )
+
+    hist_by_sha: dict[str, list[dict[str, Any]]] = {}
+    for entry in list(coalesced.values()) + anonymous_recs:
+        sha = str(entry.get("source_sha256") or "")
         if not sha:
             continue
-        eff_date = _parse_iso_date(str(rec.get("published_at") or rec.get("scheduled_date") or ""))
         hist_by_sha.setdefault(sha, []).append(
             {
-                "account_group": rec.get("account_group"),
-                "date": eff_date,
-                "engine_id": rec.get("engine_id"),
-                "job_id": rec.get("job_id"),
+                "account_group": entry.get("account_group"),
+                "date": entry.get("date"),
+                "engine_id": entry.get("engine_id"),
+                "job_id": entry.get("job_id"),
             }
         )
 
@@ -267,17 +306,16 @@ def cmd_plan(args: argparse.Namespace) -> int:
             if conflict_cool:
                 cur += timedelta(days=1)
                 continue
-            # Optional shoot_session staggering across same-day multi-account batch
+            # Shoot-session staggering: cap same wardrobe/interview session clips per day
+            # consistently on every candidate date (do not rely on mutable session_last_date).
             if enforce_session_stagger and session_stagger > 0:
-                last_sd = session_last_date.get(session_id)
-                if last_sd is not None and (cur - last_sd).days == 0:
-                    # Prefer spreading same wardrobe session across different accounts; allow up to 2 per day if large batch
-                    same_sess_today = sum(
-                        1 for j in jobs if j["scheduled_date"] == iso and j["shoot_session_id"] == session_id
-                    )
-                    if same_sess_today >= max(1, len(group_order) // 2):
-                        cur += timedelta(days=1)
-                        continue
+                same_sess_today = sum(
+                    1 for j in jobs if j["scheduled_date"] == iso and j["shoot_session_id"] == session_id
+                )
+                max_sess_per_day = max(1, len(group_order) // 2)
+                if same_sess_today >= max_sess_per_day:
+                    cur += timedelta(days=1)
+                    continue
             return cur
         return cur
 
@@ -515,6 +553,7 @@ def cmd_deliver(args: argparse.Namespace) -> int:
 
         entry_summary = {
             "job_id": j["job_id"],
+            "acct_folder": acct_folder,
             "account": f"{j['account_group']} · {j['ip_name']}",
             "engine_id": j["engine_id"],
             "mode": j["allocation_mode"],
@@ -583,7 +622,7 @@ def cmd_deliver(args: argparse.Namespace) -> int:
         lines.append("|---|---|---|---|---|")
         for it in by_date[sched]:
             st = "就绪" if it["ready"] else "待完成"
-            rel_d = f"delivery-v{next_ver}/{sched}/{it['job_id']}"
+            rel_d = f"delivery-v{next_ver}/{sched}/{it['acct_folder']}/{it['job_id']}"
             lines.append(f"| {it['account']} | `{it['engine_id']}` | `{it['mode']}` | {st} | `{rel_d}` |")
         lines.append("")
 
@@ -608,15 +647,40 @@ def cmd_deliver(args: argparse.Namespace) -> int:
 def cmd_confirm_publish(args: argparse.Namespace) -> int:
     now_iso = datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
     pub_date = args.published_at or date.today().isoformat()
+    src_sha = (args.source_sha256 or "").strip()
+    engine_id = ""
+    # Auto-resolve source_sha256 & engine_id from batch-manifest.json or prior ledger entry when omitted
+    if not src_sha:
+        mf_path = svp_root() / "runs" / "batches" / args.batch_id / "batch-manifest.json"
+        if mf_path.is_file():
+            try:
+                mf = json.loads(mf_path.read_text(encoding="utf-8"))
+                for j in mf.get("jobs", []):
+                    if j.get("job_id") == args.job_id:
+                        src_sha = str(j.get("source_sha256") or "").strip()
+                        engine_id = str(j.get("engine_id") or "").strip()
+                        break
+            except Exception:
+                pass
+    if not src_sha or not engine_id:
+        for prev in reversed(load_ledger_records()):
+            if prev.get("batch_id") == args.batch_id and prev.get("job_id") == args.job_id:
+                if not src_sha and prev.get("source_sha256"):
+                    src_sha = str(prev["source_sha256"]).strip()
+                if not engine_id and prev.get("engine_id"):
+                    engine_id = str(prev["engine_id"]).strip()
+                if src_sha and engine_id:
+                    break
     rec = {
         "event": "published_confirmed",
         "recorded_at": now_iso,
         "batch_id": args.batch_id,
         "job_id": args.job_id,
         "account_group": args.account_group.upper(),
+        "engine_id": engine_id or None,
         "platform": args.platform,
         "published_at": pub_date,
-        "source_sha256": args.source_sha256 or "",
+        "source_sha256": src_sha,
         "post_url": args.post_url or "",
         "metrics": {
             "window": args.window,

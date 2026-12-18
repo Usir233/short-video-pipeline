@@ -102,19 +102,46 @@
     return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   }
 
+  function escRegExp(s) {
+    return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }
+
   function renderCueText(cue) {
-    let html = escHtml(cue.text || '');
+    const raw = String(cue.text || '');
+    const tokens = [];
     const ems = cue.highlights || cue.em || [];
     for (let i = 0; i < ems.length; i++) {
-      const w = escHtml(ems[i]);
-      if (w) html = html.replace(w, '<span class="hi">' + w + '</span>');
+      if (ems[i]) tokens.push({ word: String(ems[i]), cls: 'hi' });
     }
     const warns = cue.warns || [];
     for (let j = 0; j < warns.length; j++) {
-      const ww = escHtml(warns[j]);
-      if (ww) html = html.replace(ww, '<span class="warn">' + ww + '</span>');
+      if (warns[j]) tokens.push({ word: String(warns[j]), cls: 'warn' });
     }
-    return html;
+    if (!tokens.length) return escHtml(raw);
+    // Longest match first, single-pass over raw plain text so HTML tags can never be polluted
+    tokens.sort(function (a, b) { return b.word.length - a.word.length; });
+    const clsMap = {};
+    const patParts = [];
+    for (let k = 0; k < tokens.length; k++) {
+      const w = tokens[k].word;
+      if (!(w in clsMap)) {
+        clsMap[w] = tokens[k].cls;
+        patParts.push(escRegExp(w));
+      }
+    }
+    const re = new RegExp('(' + patParts.join('|') + ')', 'g');
+    const parts = raw.split(re);
+    let out = '';
+    for (let p = 0; p < parts.length; p++) {
+      const seg = parts[p];
+      if (!seg) continue;
+      if (Object.prototype.hasOwnProperty.call(clsMap, seg)) {
+        out += '<span class="' + clsMap[seg] + '">' + escHtml(seg) + '</span>';
+      } else {
+        out += escHtml(seg);
+      }
+    }
+    return out;
   }
 
   window.film = {

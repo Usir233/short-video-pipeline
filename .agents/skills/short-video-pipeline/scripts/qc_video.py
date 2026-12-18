@@ -8185,18 +8185,17 @@ def cmd_audit_render(args: argparse.Namespace) -> int:
     if qc_profile == "v2_human_first":
         style_slot = detect_style_slot(video, film_dir_hint, args.style)
         covers_dir_p = Path(args.covers_dir) if args.covers_dir else None
-        if args.skip_covers:
-            covers_dir_p = Path("__disabled__")
         pub_p = Path(args.publish_json) if args.publish_json else None
         out_dir_p = Path(args.out_dir) if args.out_dir else None
         report = qc_v2_mod.audit_render_v2(
             video=video,
             film_dir=film_dir_hint,
-            covers_dir=None if args.skip_covers else covers_dir_p,
+            covers_dir=covers_dir_p,
             publish_json=pub_p,
             out_dir=out_dir_p,
             style_slot=style_slot,
             qc_mod=sys.modules[__name__],
+            skip_covers=bool(args.skip_covers),
         )
         if args.out:
             out_p = Path(args.out)

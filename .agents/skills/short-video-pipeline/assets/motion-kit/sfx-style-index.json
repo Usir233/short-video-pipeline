@@ -15,6 +15,7 @@
   "slots": {
     "00-master": {
       "account_group": "G0",
+      "sfx_pool": "G0_doc_lens",
       "account_ip_name": "跨境AI十亿增长局",
       "aesthetic": "Apple Keynote 真 3D 无框空间流（金属挥舞、水晶玻璃共振、数字凝聚、清脆确认叮响）",
       "count": 19,
@@ -48,6 +49,7 @@
     },
     "01-v1": {
       "account_group": "G1",
+      "sfx_pool": "G1_ink_stroke",
       "account_ip_name": "时奕聊AI经营",
       "aesthetic": "头部杂志撕纸拼贴风（纸片滑入、重磅翻页、撕纸、粗马克笔摩擦划刷、机械锁扣）",
       "count": 20,
@@ -82,6 +84,7 @@
     },
     "02-v2": {
       "account_group": "G2",
+      "sfx_pool": "G2_split_ledger",
       "account_ip_name": "辰奕AI经营实战",
       "aesthetic": "小Lin说 / Monocle 2.5D 角色插画剧场（木敲入镜、钢笔铅笔下划线、轻薄翻页甩镜、轻快弹出与星芒叮响）",
       "count": 20,
@@ -116,6 +119,7 @@
     },
     "03-v3": {
       "account_group": "G3",
+      "sfx_pool": "G3_freeze_clash",
       "account_ip_name": "老郑AI经营实战",
       "aesthetic": "影视飓风硬核交锋流（硬切风声、高速甩镜、重锤低频卡点、故障电音微闪）",
       "count": 19,
@@ -149,6 +153,7 @@
     },
     "04-v4": {
       "account_group": "G4",
+      "sfx_pool": "G4_film_halation",
       "account_ip_name": "老郑AI经营论",
       "aesthetic": "A24 电影概念散文流（深沉空气推进、低频潮汐氛围、微弱空间共鸣与柔和转场气流）",
       "count": 19,

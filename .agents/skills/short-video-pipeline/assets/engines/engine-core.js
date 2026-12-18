@@ -70,35 +70,95 @@
   }
 
   /**
-   * Compute full-bleed cover text vertical band respecting crown_top_px,
-   * Face No-Fly Zone, Douyin 3:4 profile crop (y=240..1680 on 1920),
-   * and platform bottom caption bar.
+   * Compute full-bleed cover text vertical band respecting crownTopPx, chinBottomPx,
+   * actual rendered boxHeightPx, Face No-Fly Zone, Douyin 3:4 profile crop (y=240..1660 on 1920),
+   * and platform bottom edge.
    */
   function resolveCoverBand(opts) {
     const W = opts.width || 1080;
     const H = opts.height || 1920;
+    const boxH = typeof opts.boxHeightPx === 'number' && opts.boxHeightPx > 40 ? opts.boxHeightPx : 260;
     const crownTop = typeof opts.crownTopPx === 'number' ? opts.crownTopPx : Math.round(H * 0.22);
-    const chinBottom = typeof opts.chinBottomPx === 'number' ? opts.chinBottomPx : Math.round(H * 0.645);
+    const chinBottom = typeof opts.chinBottomPx === 'number' ? opts.chinBottomPx : Math.round(H * 0.66);
     const isDouyin916 = H / W > 1.55;
+    const safeTop = isDouyin916 ? 250 : Math.round(H * 0.05);
+    const safeBottom = isDouyin916 ? 1650 : Math.round(H * 0.975);
     const upperThreshold = isDouyin916 ? 560 : Math.round(H * 0.34);
 
-    if (opts.forceZone === 'upper' || (opts.forceZone !== 'lower' && crownTop >= upperThreshold)) {
-      const top = isDouyin916 ? Math.max(255, Math.round((crownTop - 250) * 0.55 + 140)) : Math.round(H * 0.08);
-      return {
-        zone: 'upper',
-        topPx: Math.min(top, Math.max(120, crownTop - 250)),
-        maxWidthPx: Math.round(W * 0.88),
-      };
+    const wantsUpper = opts.forceZone === 'upper' || (opts.forceZone !== 'lower' && crownTop >= upperThreshold);
+    if (wantsUpper) {
+      const maxUpperTop = crownTop - boxH - 24;
+      if (maxUpperTop >= safeTop) {
+        const idealUpper = Math.round(safeTop + (maxUpperTop - safeTop) * 0.52);
+        return {
+          zone: 'upper',
+          topPx: clamp(idealUpper, safeTop, maxUpperTop),
+          maxWidthPx: Math.round(W * 0.88),
+        };
+      }
     }
 
-    // Lower-third safe band: cleanly below chin/mouth, inside Douyin 3:4 profile crop (y=240..1680)
-    const minLowerTop = Math.max(Math.round(chinBottom + H * 0.028), Math.round(H * 0.665));
-    const maxLowerTop = isDouyin916 ? 1335 : Math.round(H * 0.72);
+    // Lower-third safe band: cleanly below chin/mouth, strictly inside Douyin 3:4 profile crop
+    const minLowerTop = Math.max(Math.round(chinBottom + H * 0.032), Math.round(H * 0.675));
+    const maxLowerTop = Math.max(safeTop, safeBottom - boxH);
     return {
       zone: 'lower',
-      topPx: clamp(minLowerTop, Math.round(H * 0.62), maxLowerTop),
+      topPx: clamp(minLowerTop, Math.round(H * 0.60), maxLowerTop),
       maxWidthPx: isDouyin916 ? 968 : Math.round(W * 0.88),
     };
+  }
+
+  /**
+   * Auto-frame cover portrait: landscape 16:9 sources automatically use a feathered
+   * comfort-midshot band + same-source blurred backdrop so close-up faces never zoom
+   * across the whole frame and collide with the lower title band; native portrait sources
+   * stay 100% edge-to-edge full-bleed.
+   */
+  async function applyFullBleedPortrait(bgEl, photoEl, opts) {
+    const cfg = opts || {};
+    const W = cfg.width || global.innerWidth || 1080;
+    const H = cfg.height || global.innerHeight || 1920;
+    const objPos = cfg.objectPosition || '50% 28%';
+    if (cfg.image) {
+      if (photoEl) photoEl.src = cfg.image;
+      if (bgEl) bgEl.src = cfg.image;
+    }
+    await waitAssetsReady();
+    const nw = (photoEl && photoEl.naturalWidth) || 0;
+    const nh = (photoEl && photoEl.naturalHeight) || 0;
+    const aspect = nw > 0 && nh > 0 ? nw / nh : 0.75;
+    const useComfortBand = cfg.cropMode !== 'raw_cover' && aspect > 1.25;
+
+    if (useComfortBand && photoEl) {
+      if (bgEl) {
+        bgEl.style.display = 'block';
+        bgEl.style.objectPosition = objPos;
+      }
+      const bandTop = Math.round(H * 0.075);
+      const bandH = Math.round(H * 0.61);
+      photoEl.style.left = '0px';
+      photoEl.style.top = bandTop + 'px';
+      photoEl.style.width = W + 'px';
+      photoEl.style.height = bandH + 'px';
+      photoEl.style.objectFit = 'cover';
+      photoEl.style.objectPosition = objPos;
+      photoEl.style.webkitMaskImage = 'linear-gradient(to bottom, transparent 0%, black 7%, black 82%, transparent 100%)';
+      photoEl.style.maskImage = 'linear-gradient(to bottom, transparent 0%, black 7%, black 82%, transparent 100%)';
+      return { framedMode: 'landscape_comfort_midshot', estimatedChinPx: Math.round(H * 0.63) };
+    }
+
+    if (bgEl) bgEl.style.display = 'none';
+    if (photoEl) {
+      photoEl.style.left = '0px';
+      photoEl.style.top = '0px';
+      photoEl.style.width = '100%';
+      photoEl.style.height = '100%';
+      photoEl.style.objectFit = 'cover';
+      photoEl.style.objectPosition = objPos;
+      photoEl.style.webkitMaskImage = 'none';
+      photoEl.style.maskImage = 'none';
+    }
+    return { framedMode: 'full_bleed_portrait', estimatedChinPx: Math.round(H * 0.66) };
   }
 
   /**
@@ -149,6 +209,7 @@
     stepFps: stepFps,
     readConfig: readConfig,
     resolveCoverBand: resolveCoverBand,
+    applyFullBleedPortrait: applyFullBleedPortrait,
     windowEnvelope: windowEnvelope,
     waitAssetsReady: waitAssetsReady,
   };

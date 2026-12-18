@@ -11,29 +11,35 @@
     overflow: hidden; background: #161310;
     font-family: "Noto Serif SC", "STZhongsong", "Noto Sans SC", serif;
   }
+  #bg-blur {
+    position: absolute; inset: -32px; width: calc(100% + 64px); height: calc(100% + 64px);
+    object-fit: cover; object-position: 50% 28%;
+    filter: blur(34px) brightness(0.46) saturate(0.92) sepia(0.06);
+    display: none;
+  }
   #photo {
     position: absolute; inset: 0; width: 100%; height: 100%;
-    object-fit: cover; object-position: 50% 24%;
+    object-fit: cover; object-position: 50% 28%;
     filter: contrast(1.04) saturate(0.98) sepia(0.06);
   }
   #scrim {
     position: absolute; inset: 0; pointer-events: none;
-    background: linear-gradient(to bottom, rgba(20,16,12,0.22) 0%, rgba(20,16,12,0) 40%, rgba(16,13,10,0.82) 100%);
+    background: linear-gradient(to bottom, rgba(20,16,12,0.22) 0%, rgba(20,16,12,0) 40%, rgba(16,13,10,0.86) 100%);
   }
   #card {
-    position: absolute; left: 56px; right: 56px;
-    padding: 24px 28px;
-    background: rgba(20, 17, 14, 0.78);
+    position: absolute; left: 52px; right: 52px;
+    padding: 18px 26px 22px 26px;
+    background: rgba(20, 17, 14, 0.84);
     border-top: 2px solid #E67E45;
     border-bottom: 1px solid rgba(250, 244, 232, 0.28);
   }
   .kicker {
     font-family: "Noto Sans SC", sans-serif;
-    font-size: 30px; font-weight: 700; color: #F5C26B;
-    margin-bottom: 10px;
+    font-size: 28px; font-weight: 700; color: #F5C26B;
+    margin-bottom: 8px;
   }
   .l1, .l2 {
-    font-weight: 900; line-height: 1.15; color: #FAF6EE;
+    font-weight: 900; line-height: 1.14; color: #FAF6EE;
   }
   .l2 {
     margin-top: 6px;
@@ -42,6 +48,7 @@
 </style>
 </head>
 <body>
+<img id="bg-blur" alt="">
 <img id="photo" alt="portrait">
 <div id="scrim"></div>
 <div id="card" data-qc-cover-title="true">
@@ -54,7 +61,8 @@
 (function () {
   const cfg = SVPEngine.readConfig({
     image: "",
-    objectPosition: "50% 24%",
+    objectPosition: "50% 28%",
+    cropMode: "auto",
     kicker: "给跨境老板算笔实在账",
     line1: "AI投了钱算不出回报",
     line2: "先核清这三项基线",
@@ -64,30 +72,43 @@
   });
   const W = window.innerWidth || 1080;
   const H = window.innerHeight || 1920;
+  const bgEl = document.getElementById('bg-blur');
   const photo = document.getElementById('photo');
-  if (cfg.image) photo.src = cfg.image;
-  photo.style.objectPosition = cfg.objectPosition || '50% 24%';
-
-  const band = SVPEngine.resolveCoverBand({
-    width: W, height: H,
-    crownTopPx: cfg.crownTopPx, chinBottomPx: cfg.chinBottomPx,
-    forceZone: cfg.forceZone
-  });
   const card = document.getElementById('card');
-  card.style.top = band.topPx + 'px';
 
+  const scale = W / 1080;
   const kEl = document.getElementById('kicker');
   kEl.textContent = cfg.kicker || '';
   kEl.style.display = cfg.kicker ? 'block' : 'none';
+  kEl.style.fontSize = Math.round(28 * scale) + 'px';
 
   const maxChars = Math.max((cfg.line1 || '').length, (cfg.line2 || '').length, 4);
-  const fs = Math.min(96, Math.floor((W - 176) / (maxChars * 1.05)));
+  const fs = Math.min(Math.round(90 * scale), Math.floor((W - 168) / (maxChars * 1.05)));
   const l1 = document.getElementById('line1');
   const l2 = document.getElementById('line2');
   l1.style.fontSize = fs + 'px';
   l2.style.fontSize = fs + 'px';
   l1.textContent = cfg.line1 || '';
   l2.textContent = cfg.line2 || '';
+
+  function placeBand(estChin) {
+    const band = SVPEngine.resolveCoverBand({
+      width: W, height: H,
+      boxHeightPx: card.offsetHeight || 260,
+      crownTopPx: cfg.crownTopPx,
+      chinBottomPx: typeof cfg.chinBottomPx === 'number' ? cfg.chinBottomPx : estChin,
+      forceZone: cfg.forceZone
+    });
+    card.style.top = band.topPx + 'px';
+  }
+  placeBand(null);
+
+  const readyP = SVPEngine.applyFullBleedPortrait(bgEl, photo, {
+    image: cfg.image, objectPosition: cfg.objectPosition, cropMode: cfg.cropMode, width: W, height: H
+  }).then(function (res) {
+    placeBand(res.estimatedChinPx);
+  });
+  window.film = { ready: readyP, frame: function () {} };
 })();
 </script>
 </body>

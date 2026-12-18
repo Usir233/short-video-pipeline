@@ -11,26 +11,32 @@
     overflow: hidden; background: #101216;
     font-family: "Noto Sans SC", "Microsoft YaHei", sans-serif;
   }
+  #bg-blur {
+    position: absolute; inset: -32px; width: calc(100% + 64px); height: calc(100% + 64px);
+    object-fit: cover; object-position: 50% 28%;
+    filter: blur(34px) brightness(0.48) saturate(0.92);
+    display: none;
+  }
   #photo {
     position: absolute; inset: 0; width: 100%; height: 100%;
-    object-fit: cover; object-position: 50% 22%;
+    object-fit: cover; object-position: 50% 28%;
     filter: contrast(1.08) saturate(1.04);
   }
   #scrim {
     position: absolute; inset: 0; pointer-events: none;
-    background: linear-gradient(to bottom, rgba(0,0,0,0.34) 0%, rgba(0,0,0,0.0) 36%, rgba(0,0,0,0.0) 56%, rgba(0,0,0,0.72) 100%);
+    background: linear-gradient(to bottom, rgba(0,0,0,0.28) 0%, rgba(0,0,0,0.0) 34%, rgba(0,0,0,0.0) 56%, rgba(0,0,0,0.82) 100%);
   }
   #title-wrap {
-    position: absolute; left: 56px; right: 56px;
+    position: absolute; left: 52px; right: 52px;
     text-align: center;
   }
   .l1, .l2 {
     font-weight: 900; line-height: 1.15;
-    transform: skewX(-5deg);
+    transform: skewX(-4deg);
     text-shadow:
       -5px -5px 0 #101216, 5px -5px 0 #101216,
       -5px  5px 0 #101216, 5px  5px 0 #101216,
-      0 12px 28px rgba(0,0,0,0.78);
+      0 12px 28px rgba(0,0,0,0.82);
   }
   .l1 { color: #FFFFFF; }
   .l2 { color: #FFE033; margin-top: 8px; }
@@ -38,11 +44,12 @@
     width: 58%; height: 14px; margin: 14px auto 0 auto;
     border-radius: 7px;
     background: linear-gradient(90deg, #FF5A36, #FFE033);
-    box-shadow: 0 4px 16px rgba(0,0,0,0.55);
+    box-shadow: 0 4px 16px rgba(0,0,0,0.60);
   }
 </style>
 </head>
 <body>
+<img id="bg-blur" alt="">
 <img id="photo" alt="portrait">
 <div id="scrim"></div>
 <div id="title-wrap" data-qc-cover-title="true">
@@ -55,7 +62,8 @@
 (function () {
   const cfg = SVPEngine.readConfig({
     image: "",
-    objectPosition: "50% 22%",
+    objectPosition: "50% 28%",
+    cropMode: "auto",
     line1: "别一上来就买工具",
     line2: "先算清这笔人效账",
     crownTopPx: null,
@@ -64,26 +72,37 @@
   });
   const W = window.innerWidth || 1080;
   const H = window.innerHeight || 1920;
+  const bgEl = document.getElementById('bg-blur');
   const photo = document.getElementById('photo');
-  if (cfg.image) photo.src = cfg.image;
-  photo.style.objectPosition = cfg.objectPosition || '50% 22%';
-
-  const band = SVPEngine.resolveCoverBand({
-    width: W, height: H,
-    crownTopPx: cfg.crownTopPx, chinBottomPx: cfg.chinBottomPx,
-    forceZone: cfg.forceZone
-  });
   const wrap = document.getElementById('title-wrap');
-  wrap.style.top = band.topPx + 'px';
 
   const maxChars = Math.max((cfg.line1 || '').length, (cfg.line2 || '').length, 4);
-  const fs = Math.min(106, Math.floor((W - 120) / (maxChars * 1.04)));
+  const fs = Math.min(Math.round(104 * (W / 1080)), Math.floor((W - 116) / (maxChars * 1.04)));
   const l1 = document.getElementById('line1');
   const l2 = document.getElementById('line2');
   l1.style.fontSize = fs + 'px';
   l2.style.fontSize = fs + 'px';
   l1.textContent = cfg.line1 || '';
   l2.textContent = cfg.line2 || '';
+
+  function placeBand(estChin) {
+    const band = SVPEngine.resolveCoverBand({
+      width: W, height: H,
+      boxHeightPx: wrap.offsetHeight || 250,
+      crownTopPx: cfg.crownTopPx,
+      chinBottomPx: typeof cfg.chinBottomPx === 'number' ? cfg.chinBottomPx : estChin,
+      forceZone: cfg.forceZone
+    });
+    wrap.style.top = band.topPx + 'px';
+  }
+  placeBand(null);
+
+  const readyP = SVPEngine.applyFullBleedPortrait(bgEl, photo, {
+    image: cfg.image, objectPosition: cfg.objectPosition, cropMode: cfg.cropMode, width: W, height: H
+  }).then(function (res) {
+    placeBand(res.estimatedChinPx);
+  });
+  window.film = { ready: readyP, frame: function () {} };
 })();
 </script>
 </body>

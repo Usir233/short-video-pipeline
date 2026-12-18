@@ -204,6 +204,36 @@ def _rect_intersection_area(a: dict[str, int], b: dict[str, int]) -> int:
     return (x1 - x0) * (y1 - y0)
 
 
+def _extract_scene_sample_times(txt: str) -> list[float]:
+    """Extract representative active timestamps from scene JS/JSON so late overlays (>2.5s) are also DOM-probed."""
+    mids: list[float] = []
+    for m in re.finditer(
+        r'["\']?start["\']?\s*:\s*([0-9]+(?:\.[0-9]+)?)\s*,\s*["\']?end["\']?\s*:\s*([0-9]+(?:\.[0-9]+)?)',
+        txt,
+    ):
+        s, e = float(m.group(1)), float(m.group(2))
+        if e > s:
+            mids.append(round(s + (e - s) * 0.5, 2))
+    if not mids:
+        # Also detect compact tuple arrays like [1.2, 3.4, "text"]
+        for m in re.finditer(r"\[\s*([0-9]+(?:\.[0-9]+)?)\s*,\s*([0-9]+(?:\.[0-9]+)?)\s*,", txt):
+            s, e = float(m.group(1)), float(m.group(2))
+            if e > s and e <= 600.0:
+                mids.append(round(s + (e - s) * 0.5, 2))
+    base = [0.5, 1.5, 2.5]
+    if not mids:
+        return base
+    uniq = sorted(set(mids))
+    # Pick up to 5 evenly spread midpoints across the timeline, unioned with opening probes
+    if len(uniq) > 5:
+        idxs = [int(round(i * (len(uniq) - 1) / 4.0)) for i in range(5)]
+        picked = [uniq[i] for i in idxs]
+    else:
+        picked = uniq
+    combined = sorted(set(base + picked))
+    return combined[:8]
+
+
 def preflight_film_v2(film_dir: Path, style_slot: str = "auto") -> dict[str, Any]:
     """Fast pre-render v2_human_first check: 0.00s speaker, determinism, single subtitle source, Playwright DOM UI safety."""
     platforms_cfg = load_json_config("platforms.json")
@@ -318,7 +348,7 @@ def preflight_film_v2(film_dir: Path, style_slot: str = "auto") -> dict[str, Any
                         "file": str(sf.resolve()),
                         "width": 1080,
                         "height": 1920,
-                        "times": [0.5, 1.5, 2.5],
+                        "times": _extract_scene_sample_times(txt),
                     }
                 )
 
@@ -519,13 +549,20 @@ def audit_publish_v2(
     platforms_node = data.get("platforms") if isinstance(data.get("platforms"), dict) else data
     summary: dict[str, Any] = {"required_fixed_tag": plat_cfg.get("required_fixed_tag"), "platforms": {}}
 
+    slogan_enabled = bool(plat_cfg.get("corporate_slogan_enabled", False))
+    slogan_text = str(plat_cfg.get("corporate_slogan_text") or "").strip()
+
     for pname, pspec in plat_cfg["platforms"].items():
         pobj = platforms_node.get(pname)
         if not isinstance(pobj, dict):
             continue
         title = str(pobj.get("title") or "")
         desc = str(pobj.get("desc") or "")
-        cover_title = str(pobj.get("cover_title") or "")
+        raw_ct = pobj.get("cover_title")
+        if isinstance(raw_ct, list):
+            cover_title = " ".join(str(x).strip() for x in raw_ct if str(x).strip())
+        else:
+            cover_title = str(raw_ct or "")
         pinned = str(pobj.get("pinned_comment") or "")
         native_decl = str(pobj.get("native_declaration") or "")
         raw_topics = pobj.get("topics") or []
@@ -541,16 +578,30 @@ def audit_publish_v2(
             hard_failures.append(f"[{pname}] title 过短({len(title)} < {pspec['title_min_chars']})")
         if pspec.get("title_no_spaces_strict") and re.search(r"[,，.。!！、—\-()（）\[\]【】/\\|\s\r\n]", title):
             hard_failures.append(f"[{pname}] 短标题含禁用标点或空格: {title}")
+        desc_hard_max = pspec.get("desc_hard_max_chars") or pspec.get("desc_max_chars")
+        if desc_hard_max and len(desc) > int(desc_hard_max):
+            hard_failures.append(f"[{pname}] desc 超长({len(desc)} > {desc_hard_max})")
+        if pspec.get("desc_max_lines"):
+            non_empty_lines = [ln for ln in desc.splitlines() if ln.strip()]
+            if len(non_empty_lines) > int(pspec["desc_max_lines"]):
+                warnings.append(f"[{pname}] desc 行数偏多({len(non_empty_lines)} 行 > 建议 {pspec['desc_max_lines']} 行)")
+        rec_range = pspec.get("desc_recommended_chars")
+        if isinstance(rec_range, list) and len(rec_range) == 2 and pname == "douyin" and len(desc) > max(90, int(rec_range[1])):
+            warnings.append(f"[{pname}] desc 偏长({len(desc)} 字 > 建议留白上限 90 字)")
         if len(topics) > pspec["topics_max"]:
             hard_failures.append(f"[{pname}] 话题超限({len(topics)} > {pspec['topics_max']})")
+        if "topics_min" in pspec and len(topics) < pspec["topics_min"]:
+            warnings.append(f"[{pname}] 话题偏少({len(topics)} < 推荐下限 {pspec['topics_min']})")
         if req_tag and req_tag not in {t.lower() for t in topics}:
             hard_failures.append(f"[{pname}] 缺少作者保留固定标签 #{plat_cfg.get('required_fixed_tag')}")
+        if not slogan_enabled and slogan_text and slogan_text in desc:
+            warnings.append(f"[{pname}] desc 含已停用的强塞企业口号 '{slogan_text}'（v2_human_first 默认关闭强塞口号）")
 
         # 2. Tier 1 hard redlines + cross-platform masking (with self-reference exemption!)
         full_text = "\n".join([title, desc, cover_title, pinned])
         for cat, patterns in tier1.items():
             for pat in patterns:
-                m = re.search(pat, full_text)
+                m = re.search(pat, full_text, flags=re.IGNORECASE)
                 if m:
                     hard_failures.append(f"[{pname}] 命中 Tier1 合规红线({cat}): '{m.group(0)}'")
 
@@ -581,10 +632,14 @@ def audit_publish_v2(
 
         summary["platforms"][pname] = {
             "title_len": len(title),
+            "desc_len": len(desc),
             "topics_count": len(topics),
             "has_required_tag": req_tag in {t.lower() for t in topics},
             "has_pinned_comment": bool(pinned.strip()),
         }
+
+    if not summary["platforms"]:
+        warnings.append("publish.json 未包含任何已配置平台 (douyin/xhs/shipinhao)")
 
     return summary
 
@@ -597,6 +652,7 @@ def audit_render_v2(
     out_dir: Path | None,
     style_slot: str,
     qc_mod: Any,
+    skip_covers: bool = False,
 ) -> dict[str, Any]:
     """Full v2_human_first post-render gate with 4 deterministic safety airbags & telemetry."""
     plat_cfg = load_json_config("platforms.json")
@@ -617,12 +673,27 @@ def audit_render_v2(
     h = int(v_st.get("height", 0)) if v_st else 0
     if (w, h) != (1080, 1920):
         hard_failures.append(f"分辨率必须为竖版 1080x1920，实测 {w}x{h}")
+    audio_metrics: dict[str, Any] = {}
     if not a_st:
         hard_failures.append("成片缺少音频轨")
     else:
         sr = int(a_st.get("sample_rate", 0) or 0)
         if sr < 44100:
             hard_failures.append(f"音频采样率过低: {sr} Hz（需 48000 Hz）")
+        try:
+            audio_metrics = qc_mod.analyze_audio_segment(video) or {}
+            tp = audio_metrics.get("true_peak_dbtp")
+            ilufs = audio_metrics.get("integrated_lufs")
+            if tp is not None:
+                if tp > -0.5:
+                    hard_failures.append(f"音频真峰值削波超限: {tp:.2f} dBTP > -0.5 dBTP")
+                elif tp > -1.0:
+                    warnings.append(f"音频真峰值偏高: {tp:.2f} dBTP（建议 <= -1.0 dBTP）")
+            if ilufs is not None and ilufs < -32.0:
+                hard_failures.append(f"成片音频整体过轻或近静音: {ilufs:.1f} LUFS < -32.0 LUFS")
+        except Exception as e:
+            skipped_gates.append(f"audio_loudness_probe: {e}")
+            warnings.append(f"音频响度检测未运行: {e}")
 
     # 1. Run preflight v2 if film_dir provided
     preflight_res = None
@@ -713,8 +784,8 @@ def audit_render_v2(
 
     # 3. Airbag 2: Full-bleed Covers + Face No-Fly Zone + Local Contrast >= 4.5:1
     covers_summary: dict[str, Any] = {}
-    eff_covers_dir = covers_dir
-    if eff_covers_dir is None and film_dir is not None:
+    eff_covers_dir = None if skip_covers else covers_dir
+    if not skip_covers and eff_covers_dir is None and film_dir is not None:
         cand_cd = film_dir.parent / "covers"
         if cand_cd.is_dir():
             eff_covers_dir = cand_cd
@@ -740,14 +811,19 @@ def audit_render_v2(
                 finfo, ferr = _detect_face_box_bgr(img, qc_mod)
                 if ferr:
                     skipped_gates.append(f"cover_face_{pname}: {ferr}")
-                # Check optional sibling cover HTML for Playwright Face No-Fly Zone + contrast
-                html_cand = cf.with_suffix(".html")
-                if not html_cand.is_file() and film_dir is not None:
-                    alt = film_dir.parent / "materials" / "covers" / cf.with_suffix(".html").name
-                    if alt.is_file():
-                        html_cand = alt
+                elif not (finfo and finfo.get("has_face")):
+                    warnings.append(f"[{pname}] 封面未检出清晰人像脸部（v2_human_first 建议使用全出血真人封面）")
+                # Locate sibling or materials/covers HTML for Playwright Face No-Fly Zone + contrast
+                html_cands = [cf.with_suffix(".html"), eff_covers_dir / f"{pname}.html", eff_covers_dir / f"cover-{pname}.html"]
+                if film_dir is not None:
+                    mc = film_dir.parent / "materials" / "covers"
+                    html_cands.extend([mc / cf.with_suffix(".html").name, mc / f"{pname}.html", mc / f"cover-{pname}.html"])
+                html_cand = next((p for p in html_cands if p.is_file()), None)
                 cover_rec: dict[str, Any] = {"file": rel_path(cf), "size": [cw, ch], "face": finfo}
-                if html_cand.is_file():
+                if html_cand is None:
+                    skipped_gates.append(f"cover_dom_{pname}: sibling cover html not found")
+                    warnings.append(f"[{pname}] 未找到封面源 HTML，无法执行 Face No-Fly Zone 与局部对比度核验（已记录到 skipped_gates）")
+                else:
                     dom_c, dom_err = _probe_dom_with_playwright(
                         [{"id": pname, "file": str(html_cand.resolve()), "width": cw, "height": ch, "times": [None]}]
                     )
@@ -762,6 +838,7 @@ def audit_render_v2(
                             hard_failures.append(
                                 f"[{pname}] 封面标题面积超标({area_r:.1%} > {airbags['cover_text_max_area_ratio']:.0%})"
                             )
+                        min_cr: float | None = None
                         for b in tboxes:
                             if pname == "douyin":
                                 crop = plat_cfg["douyin_profile_3x4_crop_1080x1920"]
@@ -782,11 +859,13 @@ def audit_render_v2(
                                 if _rect_intersection_area(b, nf) > 0:
                                     hard_failures.append(f"[{pname}] 封面标题压住人脸禁飞区 (title={b['y']}..{b['bottom']}, face={nf['y']}..{nf['bottom']})")
                             cr = _estimate_band_contrast(img, b)
-                            cover_rec["local_contrast"] = cr
+                            min_cr = cr if min_cr is None else min(min_cr, cr)
                             if cr < airbags["min_local_contrast_ratio"]:
                                 hard_failures.append(
                                     f"[{pname}] 封面文字局部对比度不足({cr:.2f}:1 < {airbags['min_local_contrast_ratio']}:1)"
                                 )
+                        if min_cr is not None:
+                            cover_rec["local_contrast"] = min_cr
                 covers_summary[pname] = cover_rec
         except Exception as e:
             skipped_gates.append(f"cover_cv_audit: {e}")
@@ -809,6 +888,8 @@ def audit_render_v2(
         "shoot_session_id": job_meta.get("shoot_session_id"),
         "allocation_mode": job_meta.get("allocation_mode"),
         "duration_sec": round(duration, 2),
+        "audio_integrated_lufs": audio_metrics.get("integrated_lufs"),
+        "audio_true_peak_dbtp": audio_metrics.get("true_peak_dbtp"),
         "first_voice_at_ms": first_voice_ms,
         "first2s_face_ok_frames": face_ok_frames,
         "ai_visual_count": ai_visual_count,
@@ -825,6 +906,7 @@ def audit_render_v2(
         "video": rel_path(video),
         "duration_sec": round(duration, 2),
         "resolution": [w, h],
+        "audio_metrics": audio_metrics,
         "first_voice_at_ms": first_voice_ms,
         "first2s_samples": first2s_samples,
         "safezone_first2s": rel_path(first2s_grid_path) if first2s_grid_path else None,
@@ -930,6 +1012,21 @@ def audit_batch_v2(batch_manifest_path: Path) -> dict[str, Any]:
     by_sha: dict[str, list[dict[str, Any]]] = {}
     by_job_id: dict[str, dict[str, Any]] = {j["job_id"]: j for j in jobs if "job_id" in j}
 
+    # Load persistent ledger index for cross-batch reuse parent lookup
+    ledger_by_job_id: dict[str, dict[str, Any]] = {}
+    ledger_fp = svp_root() / "runs" / "allocation-ledger.jsonl"
+    if ledger_fp.is_file():
+        for ln in ledger_fp.read_text(encoding="utf-8", errors="replace").splitlines():
+            ln = ln.strip()
+            if not ln:
+                continue
+            try:
+                obj = json.loads(ln)
+                if isinstance(obj, dict) and obj.get("job_id") and obj.get("engine_id"):
+                    ledger_by_job_id[str(obj["job_id"])] = obj
+            except Exception:
+                continue
+
     for j in jobs:
         jid = j.get("job_id", "?")
         sched = str(j.get("scheduled_date") or "")
@@ -946,9 +1043,10 @@ def audit_batch_v2(batch_manifest_path: Path) -> dict[str, Any]:
         by_sha.setdefault(sha, []).append(j)
 
         if j.get("reuse_enrichment_required"):
-            parent = by_job_id.get(str(j.get("reuse_of_job_id") or ""))
+            parent_id = str(j.get("reuse_of_job_id") or "")
+            parent = by_job_id.get(parent_id) or ledger_by_job_id.get(parent_id)
             if parent and parent.get("engine_id") == j.get("engine_id"):
-                hard_failures.append(f"[{jid}] 复用任务必须切换不同引擎，当前与 {parent['job_id']} 同为 {j.get('engine_id')}")
+                hard_failures.append(f"[{jid}] 复用任务必须切换不同引擎，当前与 {parent_id} 同为 {j.get('engine_id')}")
             if not j.get("supplementary_broll_required"):
                 hard_failures.append(f"[{jid}] 复用任务必须开启 supplementary_broll_required 补充真实素材")
 
@@ -979,6 +1077,19 @@ def audit_batch_v2(batch_manifest_path: Path) -> dict[str, Any]:
         if not del_dir.is_dir():
             hard_failures.append(f"LATEST.txt 指向的交付目录不存在: {ver_name}")
         else:
+            checklist_fp = del_dir / "PUBLISH-CHECKLIST.md"
+            if not checklist_fp.is_file():
+                hard_failures.append(f"交付快照缺少 PUBLISH-CHECKLIST.md: {ver_name}")
+            else:
+                for cl_ln in checklist_fp.read_text(encoding="utf-8", errors="replace").splitlines():
+                    if "| 就绪 |" in cl_ln:
+                        m_p = re.search(r"`(delivery-v\d+/[^`]+)`", cl_ln)
+                        if m_p:
+                            listed_dir = batch_dir / m_p.group(1)
+                            if not listed_dir.is_dir():
+                                hard_failures.append(
+                                    f"PUBLISH-CHECKLIST.md 路径失效（目录不存在）: {m_p.group(1)}"
+                                )
             for j in jobs:
                 jd = svp_root() / j["job_dir"]
                 out_mp4s = sorted((jd / "output").glob("*.mp4")) if (jd / "output").is_dir() else []
