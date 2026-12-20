@@ -13,7 +13,7 @@
   }
   #ledger {
     position: absolute;
-    left: 60px; top: 1060px; width: 840px;
+    left: 60px; top: 255px; width: 840px;
     background: rgba(24, 21, 18, 0.86);
     border-top: 2px solid #E67E45;
     border-bottom: 1px solid rgba(250, 244, 232, 0.22);
@@ -63,7 +63,7 @@
   const cfg = SVPEngine.readConfig({
     beats: [
       {
-        start: 6.0, end: 8.5, top: 1060,
+        start: 6.0, end: 8.5, top: 255,
         head: "算清改造前后区间账",
         leftTag: "改造前基线", leftVal: "3人盯Listing", leftNote: "固定人力与广告基数",
         rightTag: "AI接入后", rightVal: "按增量回推奖金", rightNote: "上架效率 + 广告优化"
@@ -89,7 +89,7 @@
         ledger.style.opacity = '0';
         return;
       }
-      ledger.style.top = (active.top || 1060) + 'px';
+      ledger.style.top = (active.top || 255) + 'px';
       ledger.style.opacity = env.alpha.toFixed(4);
       const ty = SVPEngine.lerp(24, 0, env.enter);
       ledger.style.transform = 'translate3d(0,' + ty.toFixed(2) + 'px,0)';

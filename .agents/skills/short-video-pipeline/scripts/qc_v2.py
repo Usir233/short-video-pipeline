@@ -271,31 +271,101 @@ def preflight_film_v2(film_dir: Path, style_slot: str = "auto") -> dict[str, Any
 
     html = film_html_p.read_text(encoding="utf-8", errors="replace")
 
-    # 1. Speaker detection (explicit data-role="speaker" OR legacy filename pattern OR single full-bleed <video> fallback)
+    # Parse <style> class rules & keyframes to inspect object-fit and zoom animations on speaker videos
+    css_classes: dict[str, str] = {}
+    zoom_keyframes: set[str] = set()
+    for st_m in re.finditer(r"<style\b[^>]*>(.*?)</style>", html, flags=re.IGNORECASE | re.DOTALL):
+        css_txt = st_m.group(1)
+        for kf_m in re.finditer(r"@keyframes\s+([\w-]+)\s*\{(.*?)\}\s*\}", css_txt, flags=re.DOTALL):
+            kf_name, kf_body = kf_m.group(1), kf_m.group(2)
+            scales = [float(x) for x in re.findall(r"scale\s*[:(]\s*([0-9.]+)", kf_body, flags=re.I)]
+            if any(sc > 1.005 for sc in scales):
+                zoom_keyframes.add(kf_name)
+        for cls_m in re.finditer(r"\.([\w-]+)\s*\{([^}]*)\}", css_txt, flags=re.DOTALL):
+            cname = cls_m.group(1)
+            css_classes[cname] = (css_classes.get(cname, "") + "\n" + cls_m.group(2)).strip()
+
+    ffprobe_bin = os.environ.get("FFPROBE_BIN", "ffprobe")
+    dims_cache: dict[str, tuple[int, int] | None] = {}
+
+    def _probe_src_dims(src_rel: str) -> tuple[int, int] | None:
+        clean = src_rel.split("#", 1)[0].strip()
+        if not clean:
+            return None
+        if clean in dims_cache:
+            return dims_cache[clean]
+        fp = (film_dir / clean).resolve()
+        if not fp.is_file():
+            dims_cache[clean] = None
+            return None
+        try:
+            out = subprocess.check_output(
+                [
+                    ffprobe_bin,
+                    "-v",
+                    "error",
+                    "-select_streams",
+                    "v:0",
+                    "-show_entries",
+                    "stream=width,height",
+                    "-of",
+                    "csv=p=0:s=x",
+                    str(fp),
+                ],
+                text=True,
+                timeout=10,
+            ).strip()
+            parts = out.splitlines()[0].split("x")
+            res_d = (int(parts[0]), int(parts[1])) if len(parts) == 2 else None
+        except Exception:
+            res_d = None
+        dims_cache[clean] = res_d
+        return res_d
+
+    # 1. Speaker detection (explicit data-role="speaker" OR legacy filename pattern, excluding data-role="broll")
     vid_tags = re.findall(r"<video\b[^>]*>", html, flags=re.IGNORECASE | re.DOTALL)
     speaker_re = re.compile(r"(?:^|[/\\])(?:clip|speaker|talking|master-clip|0[0-4]-)", re.IGNORECASE)
     speaker_vids: list[dict[str, Any]] = []
     all_vids: list[dict[str, Any]] = []
     for tag in vid_tags:
+        id_m = re.search(r'\bid=["\']([^"\']+)["\']', tag, re.I)
         src_m = re.search(r'src=["\']([^"\']+)["\']', tag, re.I)
         at_m = re.search(r'\bat=["\']([0-9.]+)["\']', tag, re.I)
         role_m = re.search(r'data-role=["\']([^"\']+)["\']', tag, re.I)
         close_m = re.search(r'data-closeup=["\'](true|1)["\']', tag, re.I)
+        class_m = re.search(r'\bclass=["\']([^"\']+)["\']', tag, re.I)
         style_m = re.search(r'style=["\']([^"\']+)["\']', tag, re.I)
+        vid_id = id_m.group(1) if id_m else ""
         src = src_m.group(1) if src_m else ""
         at_s = float(at_m.group(1)) if at_m else 0.0
         role = (role_m.group(1) if role_m else "").lower()
+        cls_list = (class_m.group(1).split() if class_m else [])
         st = style_m.group(1) if style_m else ""
-        sc_m = re.search(r"scale\s*[:(]\s*([0-9.]+)", st, re.I)
+        combined_css = "\n".join([css_classes.get(c, "") for c in cls_list] + [st])
+        sc_m = re.search(r"scale\s*[:(]\s*([0-9.]+)", combined_css, re.I)
         scale_val = float(sc_m.group(1)) if sc_m else 1.0
+        of_matches = re.findall(r"object-fit\s*:\s*([a-z-]+)", combined_css, re.I)
+        obj_fit = of_matches[-1].lower() if of_matches else ""
+        w_m = re.search(r"(?<![-\w])width\s*:\s*([0-9.]+)px", combined_css, re.I)
+        h_m = re.search(r"(?<![-\w])height\s*:\s*([0-9.]+)px", combined_css, re.I)
+        has_zoom_anim = any(
+            kf in combined_css for kf in zoom_keyframes
+        )
         rec = {
+            "id": vid_id or src.split("#", 1)[0],
             "src": src,
             "at": at_s,
             "role": role,
             "closeup": bool(close_m),
             "scale": scale_val,
+            "object_fit": obj_fit,
+            "box_w": float(w_m.group(1)) if w_m else None,
+            "box_h": float(h_m.group(1)) if h_m else None,
+            "has_zoom_anim": has_zoom_anim,
         }
         all_vids.append(rec)
+        if role == "broll":
+            continue
         if role == "speaker" or speaker_re.search(src.split("#", 1)[0]):
             speaker_vids.append(rec)
 
@@ -316,13 +386,36 @@ def preflight_film_v2(film_dir: Path, style_slot: str = "auto") -> dict[str, Any
             hard_failures.append(
                 f"违反 0.00s 真人开口铁律：首个真人口播 <video> 延迟至 at={earliest_spk:.2f}s（硬上限 <= 0.15s，严禁无脸前导 PPT 片头）"
             )
-        # Check speaker scale (unlocked up to 1.14 on normal framing, 1.04 on closeup)
+        # Check speaker scale + landscape zero-crop scale-only guardrail
+        enforce_zero_crop = bool(airbags.get("landscape_speaker_zero_crop", True))
+        land_ar_thr = float(airbags.get("landscape_aspect_threshold", 1.25))
         for v in speaker_vids:
             max_sc = airbags["max_speaker_scale_closeup"] if v["closeup"] else airbags["max_speaker_scale_normal"]
             if v["scale"] > max_sc + 0.005:
                 hard_failures.append(
                     f"口播镜头缩放超限: {v['src']} scale={v['scale']:.2f} > 上限 {max_sc:.2f}"
                 )
+            if enforce_zero_crop:
+                dims = _probe_src_dims(v["src"])
+                if dims and dims[1] > 0:
+                    src_ar = dims[0] / float(dims[1])
+                    if src_ar > land_ar_thr:
+                        if v["object_fit"] != "contain":
+                            hard_failures.append(
+                                f"横屏口播严禁裁剪放大: {v['id']} 原片 {dims[0]}x{dims[1]} ({src_ar:.2f}:1)，"
+                                f"当前 object-fit={v['object_fit'] or 'unset'}；必须使用 object-fit: contain 零裁剪仅等比缩放（主口播 1080x608 / 画中画 356x200）"
+                            )
+                        if v["box_w"] and v["box_h"] and v["box_h"] > 0:
+                            box_ar = v["box_w"] / v["box_h"]
+                            if abs(box_ar - src_ar) / src_ar > 0.12:
+                                hard_failures.append(
+                                    f"横屏口播排布框比例失真: {v['id']} 原片 {dims[0]}x{dims[1]} ({src_ar:.2f}:1)，"
+                                    f"排布框 {int(v['box_w'])}x{int(v['box_h'])} ({box_ar:.2f}:1)；须与原片等比（如 1080x608 或 356x200）"
+                                )
+                        if v["scale"] > 1.005 or v["has_zoom_anim"]:
+                            hard_failures.append(
+                                f"横屏零裁剪口播禁止叠加推镜放大: {v['id']}（仅允许原比例等比缩放防大脸）"
+                            )
 
     # 2. Check scenes/*.html for pure frame(t) determinism & single subtitle source
     scenes_dir = film_dir / "scenes"
@@ -782,6 +875,17 @@ def audit_render_v2(
             hard_failures.append(
                 f"首 2 秒真人出镜不足: 仅 {face_ok_frames}/4 帧检出主讲人脸（硬门禁 >= {airbags['first2s_min_face_frames']} 帧且脸宽 >= {airbags['first2s_min_face_width_pct']}%）"
             )
+        max_fw_pct = float(airbags.get("first2s_max_face_width_pct", 30.0))
+        oversized_frames = [
+            round(float((s.get("face") or {}).get("face_width_pct", 0.0)), 1)
+            for s in first2s_samples
+            if (s.get("face") or {}).get("has_face")
+            and float((s.get("face") or {}).get("face_width_pct", 0.0)) > max_fw_pct
+        ]
+        if len(oversized_frames) >= 2:
+            hard_failures.append(
+                f"首 2 秒人脸占比过大（过裁大头拦截）: {len(oversized_frames)}/4 帧脸宽超上限 {max_fw_pct:.1f}%（实测 {oversized_frames}%），横屏源片必须零裁剪仅等比缩放"
+            )
     except Exception as e:
         skipped_gates.append(f"first2s_cv_check: {e}")
         hard_failures.append(f"首 2 秒视觉检查异常（禁止静默放行）: {e}")
@@ -817,6 +921,13 @@ def audit_render_v2(
                     skipped_gates.append(f"cover_face_{pname}: {ferr}")
                 elif not (finfo and finfo.get("has_face")):
                     warnings.append(f"[{pname}] 封面未检出清晰人像脸部（v2_human_first 建议使用全出血真人封面）")
+                else:
+                    cover_max_fw = float(airbags.get("cover_max_face_width_pct", 30.0))
+                    cfw = float(finfo.get("face_width_pct", 0.0))
+                    if cfw > cover_max_fw:
+                        hard_failures.append(
+                            f"[{pname}] 封面人脸占比过大（过裁大头拦截）: {cfw:.1f}% > 上限 {cover_max_fw:.1f}%，横屏原帧必须采用 object-fit: contain 零裁剪等比缩放"
+                        )
                 # Locate sibling or materials/covers HTML for Playwright Face No-Fly Zone + contrast
                 html_cands = [cf.with_suffix(".html"), eff_covers_dir / f"{pname}.html", eff_covers_dir / f"cover-{pname}.html"]
                 if film_dir is not None:

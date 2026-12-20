@@ -19,7 +19,7 @@
   #slate {
     position: absolute;
     left: 64px;
-    top: 230px;
+    top: 265px;
     width: 680px;
     padding: 24px 30px;
     background: linear-gradient(135deg, rgba(11, 16, 24, 0.84), rgba(16, 24, 36, 0.72));
@@ -58,7 +58,7 @@
   }
   #series-bridge {
     position: absolute;
-    left: 64px; top: 1180px; width: 820px;
+    left: 64px; top: 1172px; width: 820px;
     padding: 20px 26px;
     background: linear-gradient(90deg, rgba(10, 14, 20, 0.88), rgba(10, 14, 20, 0.56));
     border-left: 4px solid #F5B82E;
@@ -88,7 +88,7 @@
 (function () {
   const cfg = SVPEngine.readConfig({
     beats: [
-      { start: 0.4, end: 2.6, kicker: "老板真实账本", metric: "", label: "别让AI背死业绩", sub: "先算增量区间再定奖金", top: 230 }
+      { start: 0.4, end: 2.6, kicker: "老板真实账本", metric: "", label: "别让AI背死业绩", sub: "先算增量区间再定奖金", top: 265 }
     ],
     seriesBridge: null
   });
@@ -114,7 +114,7 @@
       }
       if (activeBeat && env) {
         slate.style.opacity = env.alpha.toFixed(4);
-        slate.style.top = (activeBeat.top || 230) + 'px';
+        slate.style.top = (activeBeat.top || 265) + 'px';
         const rotY = SVPEngine.lerp(16, 4.5, env.enter) - 1.2 * Math.sin((t - activeBeat.start) * 1.4);
         const tx = SVPEngine.lerp(-28, 0, env.enter);
         slate.style.transform = 'translate3d(' + tx.toFixed(2) + 'px,0,0) rotateY(' + rotY.toFixed(2) + 'deg) rotateX(1.5deg)';

@@ -20,7 +20,7 @@
   }
   #clash-box {
     position: absolute;
-    left: 64px; top: 230px; max-width: 820px;
+    left: 64px; top: 290px; max-width: 820px;
     padding: 18px 24px;
     background: rgba(9, 14, 22, 0.80);
     border-left: 4px solid #38BDF8;
@@ -66,7 +66,7 @@
 (function () {
   const cfg = SVPEngine.readConfig({
     clashes: [
-      { start: 1.2, end: 3.1, desatEnd: 1.9, myth: "先压流程再推AI", verdict: "错！先送小工具建信任", top: 230 }
+      { start: 1.2, end: 3.1, desatEnd: 1.9, myth: "先压流程再推AI", verdict: "错！先送小工具建信任", top: 290 }
     ],
     flashes: []
   });
@@ -90,7 +90,7 @@
         if (e.active) { active = c; env = e; break; }
       }
       if (active && env) {
-        box.style.top = (active.top || 230) + 'px';
+        box.style.top = (active.top || 290) + 'px';
         box.style.opacity = env.alpha.toFixed(4);
         mythEl.textContent = active.myth || '';
         const slashP = SVPEngine.easeOutExpo(SVPEngine.invLerp(active.start + 0.18, active.start + 0.44, t));

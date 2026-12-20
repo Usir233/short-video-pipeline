@@ -15,7 +15,7 @@
     position: absolute;
     left: 64px;
     right: 156px;
-    top: 1385px;
+    top: 1335px;
     text-align: center;
     pointer-events: none;
   }
@@ -90,12 +90,12 @@
 (function () {
   const cfg = SVPEngine.readConfig({
     engineId: "doc-lens",
-    topPx: 1385,
+    topPx: 1335,
     cues: []
   });
   document.body.className = 'skin-' + (cfg.engineId || 'doc-lens');
   const wrap = document.getElementById('sub-wrap');
-  wrap.style.top = (cfg.topPx || 1385) + 'px';
+  wrap.style.top = (cfg.topPx || 1335) + 'px';
   const line = document.getElementById('sub-line');
 
   function escHtml(s) {

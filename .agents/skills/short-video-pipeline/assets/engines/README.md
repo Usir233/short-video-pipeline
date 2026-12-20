@@ -11,7 +11,8 @@
 | `film-halation/` | `G4` · 老郑AI经营论 | **Canvas 2D 24fps 银盐细颗粒 + 暗房 Halation 光晕衬线字**（纯确定性胶片质感与轻柔光晕金句） | `v3-obsidian-film.cube` | `0.00s` 全出血真人；零黑遮幅窄条/零无脸空镜冷开 |
 
 ## 共用铁律
-1. **单一字幕源**：5 套引擎的 `overlay.html` 严禁自绘口播字幕，所有口播字幕统一归口 `scenes/subtitles.html`（由统一单源字幕模板 `assets/engines/subtitles-v2.html` 按 `engineId` 切换 5 套皮肤驱动）。
+1. **单一字幕源**：5 套引擎的 `overlay.html` 严禁自绘口播字幕，所有口播字幕统一归口 `scenes/subtitles.html`（由统一单源字幕模板 `assets/engines/subtitles-v2.html` 按 `engineId` 切换 5 套皮肤驱动，默认 `topPx: 1335`）。
 2. **纯 `window.film.frame(t)` 确定性**：零 `setTimeout` / `setInterval` / `requestAnimationFrame` / CSS `transition`。
-3. **单向平台 UI 避让 + 面部禁飞区**：所有浮层与全出血封面自动读取 `faceBox` 与平台 UI 禁区（顶栏 `y<150`、右栏 `x>936 & y∈[840,1540]`、底栏 `y>1560`），绝不压人物眼眉口鼻，也不再强迫左侧无意义对称缩进 `135px`。
-4. **默认零 AI 视觉素材**：主流程 `ai_visual_count = 0`（Google Flow 退为显式 Opt-In），保住真人 B2B 信任度。
+3. **横屏源片零裁剪、仅等比缩放（防过裁大脸）**：当输入源片为横屏（`aspect > 1.25`，如 `16:9`）时，主口播严格使用 `1080×608 @ top: 540px` + `object-fit: contain`（背景层 `data-role="broll"` 铺同源虚化衬底，禁止叠加 `pushSlow`/`pushSoft` 推镜放大）；演示期画中画统一用 `356×200 @ left: 44px; top: 1090px` 无裁剪圆角框；三平台封面由 `engine-core.js` 自动按原画无裁落位（抖音 `top: 440` / 小红书 `top: 235` / 视频号 `top: 185`）。对应五套引擎默认浮层高度已同步适配（`doc-lens` `top: 265` + 连载卡 `1172`、`ink-stroke` `295`、`split-ledger` `255`、`freeze-clash` `290`、`film-halation` `y: 350`）。原生竖屏源片维持满屏全出血。
+4. **单向平台 UI 避让 + 面部禁飞区**：所有浮层与封面自动避让平台 UI 禁区（顶栏 `y<150`、右栏 `x>936 & y∈[840,1540]`、底栏 `y>1560`）与 Face No-Fly Zone，绝不压人物眼眉口鼻，成片与封面人脸宽度硬控 `14.0%–30.0%`。
+5. **默认零 AI 视觉素材**：主流程 `ai_visual_count = 0`（Google Flow 退为显式 Opt-In），保住真人 B2B 信任度。

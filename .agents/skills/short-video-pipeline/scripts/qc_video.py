@@ -3496,6 +3496,9 @@ def _summarize_speaker_samples(
     if not samples_list:
         opt_full = _compute_centered_object_pos_x(50.0, ar, 1080.0, 1920.0)
         opt_comf = _compute_centered_object_pos_x(50.0, ar, 1080.0, 1380.0)
+        is_landscape = ar > 1.25
+        v2_stage_h = int(round(1080.0 / ar)) if is_landscape else 1920
+        v2_pip_h = int(round(356.0 / ar)) if is_landscape else 356
         return {
             "face_cx_pct": 50.0,
             "face_cx_min_pct": 50.0,
@@ -3506,8 +3509,12 @@ def _summarize_speaker_samples(
             "span_v": 0.36,
             "full_9x16_face_w_px": round(0.16 * 1920.0 * ar, 1),
             "envelope_margin_9x16_px": 300.0,
-            "max_allowed_scale": 1.06,
-            "recommended_framing": "fullscreen_centered",
+            "max_allowed_scale": 1.00 if is_landscape else 1.06,
+            "recommended_framing": "landscape_zero_crop_scale_only" if is_landscape else "fullscreen_centered",
+            "recommended_v2_framing": "landscape_zero_crop_scale_only" if is_landscape else "fullscreen_portrait",
+            "recommended_v2_object_fit": "contain" if is_landscape else "cover",
+            "recommended_v2_stage_box": [0, 540, 1080, v2_stage_h] if is_landscape else [0, 0, 1080, 1920],
+            "recommended_v2_pip_box": [44, 1090, 356, v2_pip_h],
             "recommended_object_position": f"{opt_full:.1f}% 38%",
             "recommended_comfort_box": [0, 210, 1080, 1380],
             "recommended_comfort_object_position": f"{opt_comf:.1f}% 36%",
@@ -3542,9 +3549,12 @@ def _summarize_speaker_samples(
     right_edge_max = ((cx_max / 100.0) * rw_1920 - ox_1920) + half_head_px
     env_margin_px = round(min(left_edge_min, 1080.0 - right_edge_max), 1)
 
+    is_landscape = ar > 1.25
     needs_comfort = (span_v > 0.38) or (full_face_w_px > 440.0) or (env_margin_px < 110.0)
-    max_scale = 1.00 if (needs_comfort or span_v > 0.36) else 1.06
+    max_scale = 1.00 if (is_landscape or needs_comfort or span_v > 0.36) else 1.06
     opt_comf_x = _compute_centered_object_pos_x(cx_mid, ar, 1080.0, 1380.0)
+    v2_stage_h = int(round(1080.0 / ar)) if is_landscape else 1920
+    v2_pip_h = int(round(356.0 / ar)) if is_landscape else 356
 
     return {
         "face_cx_pct": float(cx_mid),
@@ -3557,7 +3567,15 @@ def _summarize_speaker_samples(
         "full_9x16_face_w_px": float(full_face_w_px),
         "envelope_margin_9x16_px": float(env_margin_px),
         "max_allowed_scale": float(max_scale),
-        "recommended_framing": "comfort_midshot" if needs_comfort else "fullscreen_centered",
+        "recommended_framing": (
+            "landscape_zero_crop_scale_only"
+            if is_landscape
+            else ("comfort_midshot" if needs_comfort else "fullscreen_centered")
+        ),
+        "recommended_v2_framing": "landscape_zero_crop_scale_only" if is_landscape else "fullscreen_portrait",
+        "recommended_v2_object_fit": "contain" if is_landscape else "cover",
+        "recommended_v2_stage_box": [0, 540, 1080, v2_stage_h] if is_landscape else [0, 0, 1080, 1920],
+        "recommended_v2_pip_box": [44, 1090, 356, v2_pip_h],
         "recommended_object_position": f"{opt_pos_x:.1f}% 38%",
         "recommended_comfort_box": [0, 210, 1080, 1380],
         "recommended_comfort_object_position": f"{opt_comf_x:.1f}% 36%",

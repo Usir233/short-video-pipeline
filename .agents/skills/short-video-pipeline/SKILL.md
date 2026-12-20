@@ -6,7 +6,7 @@ description: 在本工作区按固定流程做竖屏短视频（统一只制作 
 # 短视频流水线
 
 > **当前默认执行标准：`v2_human_first`（必先读 [references/v2-human-first.md](references/v2-human-first.md) 与 `config/{accounts,platforms,compliance-lexicon}.json`）**。
-> 所有新批次与新成片默认使用 `assets/engines/` 5 套轻量真人优先引擎、`scripts/batch_allocator.py` 批次错峰分配与按日聚合交付、`--qc-profile v2_human_first` 客观安全气囊（`0.00s` 真人双通道、Playwright 真实 DOM 单向 UI 避让、Face No-Fly Zone、对比度 `≥4.5:1`）。下文若涉及旧 `540px` 双侧等距对称窄笼、旧 `assets/motion-kit/` 重模板、旧顶部 1/3 纯色切头封面栏、旧同日 1 变 5 相同音频群发或旧默认强制 Google Flow 生图/生视频条款，均仅适用于显式指定 `--qc-profile v1_legacy` 回滚场景。
+> 所有新批次与新成片默认使用 `assets/engines/` 5 套轻量真人优先引擎、`scripts/batch_allocator.py` 批次错峰分配与按日扁平聚合交付（`delivery-vN/YYYY-MM-DD/00-账号名/`）、**横屏源片零裁剪仅等比缩放防大脸铁律**（`aspect > 1.25` 如 `16:9` 原片主口播 `1080×608 @ top 540`、画中画 `356×200`、三平台封面均用 `object-fit: contain` + 同源虚化衬底，禁止 `object-fit: cover` 裁切或推镜放大，成片与封面脸宽硬锁 `14%–30%`）、`--qc-profile v2_human_first` 客观安全气囊（`0.00s` 真人双通道、Playwright 真实 DOM 单向 UI 避让、Face No-Fly Zone、对比度 `≥4.5:1`）。下文若涉及旧 `540px` 双侧等距对称窄笼、旧 `1080×1380` `L1-Comfort` 竖框裁切、旧 `assets/motion-kit/` 重模板、旧顶部 1/3 纯色切头封面栏、旧同日 1 变 5 相同音频群发或旧默认强制 Google Flow 生图/生视频条款，均仅适用于显式指定 `--qc-profile v1_legacy` 回滚场景。
 
 所有路径都是相对路径，相对工作区根目录，也就是 `AGENTS.md` 所在的目录。命令默认在根目录执行，另有说明的除外。不要在任何文件里写死绝对路径；接口要求绝对路径时，运行时现算（执行环境脚本后用 `$SVP_ROOT`，见下一节）。
 

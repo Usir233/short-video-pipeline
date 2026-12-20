@@ -8,7 +8,13 @@
 
 全系废弃无脸无声 PPT 前置片头、低多边形 3D 摆件、锯齿撕纸挡脸、全屏暖纸 `02-v2`（含 184px 顶部小圆头像与 6 格 HTML 表格）、百叶窗扫描线、窄黑遮幅与厚重切头封面顶栏。
 
-- **第 `0.00s` 真人开口铁律**：全 5 个账号成片第 `0.00s` 必须直接由真实主讲人满屏开口说话（`first_voice_at <= 350ms`，首 2 秒抽检至少 2/4 帧检出主讲人脸），禁用无脸空镜或静态文字卡前导。
+- **第 `0.00s` 真人开口铁律**：全 5 个账号成片第 `0.00s` 必须直接由真实主讲人开口说话（`first_voice_at <= 350ms`，首 2 秒抽检至少 2/4 帧检出主讲人脸，脸宽占比稳落在 **`14.0%–30.0%`**），禁用无脸空镜或静态文字卡前导。
+- **横屏素材零裁剪、仅等比缩放防大脸铁律（`landscape_speaker_zero_crop: true`）**：当输入源片为横屏（`width / height > 1.25`，如 `16:9` `2560×1440` / `3840×2160`）时，**严禁使用 `object-fit: cover` 裁切进 `1080×1380` / `1080×1920` 竖框或圆形小窗，严禁叠加 `pushSlow`/`pushSoft` 推镜放大导致人脸占满半屏**。必须执行零裁剪仅等比缩放：
+  - **背景衬底（`#track-ambient`，标记 `data-role="broll"`）**：同源视频满屏 `1080×1920` 柔和虚化压暗（`blur(44px) brightness(0.34..0.38)`），消除硬黑边。
+  - **主口播舞台（`#track-main`）**：满宽等比 `1080×608`（`left: 0; top: 540px`）、`object-fit: contain`、细微上下亮边与柔影，完整保留原片双肩与棚拍景深（实测脸宽占比 `16%–20%`）。
+  - **演示/录屏期画中画（`#speaker-pip`）**：`356×200`（`left: 44px; top: 1090px`）完整 `16:9` 无裁剪圆角框（`object-fit: contain`），保留各账号边框色与 LUT。
+  - **五套引擎浮层与字幕默认安全落位（完全零遮挡）**：`doc-lens` 上卡 `top: 265px`（演示期 `215px`）+ 连载卡 `top: 1172px`；`ink-stroke` `top: 295px`（演示期 `212px`）；`split-ledger` `top: 255px`；`freeze-clash` `top: 290px`；`film-halation` `y: 350`；五套统一单源字幕默认 `topPx: 1335`。
+  - *（注：若输入源片本身为原生 `9:16` 竖屏，则继续保持满屏全出血排布，且人脸宽度同样受 `≤ 30.0%` 护栏约束。）*
 - **5 套共享骨架、底层渲染机制互异的轻量引擎**（详见 [assets/engines/README.md](../assets/engines/README.md)）：
   - `G0` · `跨境AI十亿增长局` → `doc-lens`（CSS 3D 光学景深微倾浮窗 + `master-editorial.cube`）
   - `G1` · `时奕聊AI经营` → `ink-stroke`（SVG 动态手绘马克笔路径批注 + `v1-crisp-contrast.cube`）
@@ -24,7 +30,7 @@
 ## 2. 全出血口语化三平台封面（去顶栏色块、去公司 IP 红头）
 
 - 尺寸继续硬锁定：**抖音 `1080×1920`**、**小红书 `1242×1660`**、**视频号 `1080×1440`**。
-- 统一使用 `assets/engines/<engine_id>/cover.html`：**100% 全出血实拍人像铺底**，彻底去除顶部 1/3 纯色切头条与公司 IP 红头微标；按 `crownTopPx` 自动落位（头顶空区足够走上区，近景原片自动走下三分之一安全区），同时避让 **Face No-Fly Zone（眼眉至下巴外扩 15%）** 与 **抖音 3:4 主页网格裁剪线（`y=240..1560`）**，并校验局部对比度 `≥ 4.5:1`、封面文字占比 `≤ 28%`。
+- 统一使用 `assets/engines/<engine_id>/cover.html` + `assets/engines/engine-core.js`：彻底去除顶部 1/3 纯色切头条与公司 IP 红头微标；**当原帧为横屏（`aspect > 1.25`，如 `16:9`）时，`SVPEngine.applyFullBleedPortrait()` 自动执行零裁剪等比缩放（`object-fit: contain`，抖音 `1080×608 @ top 440`、小红书 `1242×699 @ top 235`、视频号 `1080×608 @ top 185`），叠放于 `#bg-blur` + `#scrim` 之上、标题自动落于画框下方安全区，避免人脸裁成大头特写（封面脸宽硬上限 `≤ 30.0%`）**；原生竖屏原帧保持 100% 满屏全出血。全平台统一避让 **Face No-Fly Zone（眼眉至下巴外扩 15%）** 与 **抖音 3:4 主页网格裁剪线（`y=240..1660`）**，并校验局部对比度 `≥ 4.5:1`、封面文字占比 `≤ 28%`。
 - 封面标题全部用 **6–12 字大白话痛点/反差直球**，剔除书面管理公文词（见 `config/compliance-lexicon.json`）。
 
 ---
@@ -43,7 +49,7 @@
    python3 .agents/skills/short-video-pipeline/scripts/batch_allocator.py deliver \
      --batch-manifest "runs/batches/<batch_id>/batch-manifest.json"
    ```
-   - 生成不可变 `delivery-vN/YYYY-MM-DD/<G0-IPName>/<job_id>/`、`LATEST.txt` 与按日排列的 `PUBLISH-CHECKLIST.md`（规避 Windows 文件占用报错，发片员每天只打开当天目录上传）。
+   - 生成不可变扁平目录 `delivery-vN/YYYY-MM-DD/00-跨境AI十亿增长局..04-老郑AI经营论/`、`LATEST.txt` 与按日排列的 `PUBLISH-CHECKLIST.md`（零套娃子目录，规避 Windows 文件占用报错，发片员每天只打开当天对应账号目录上传）。
 3. **回填真实发布日与 24h/72h 留存转化指标**：
    ```bash
    python3 .agents/skills/short-video-pipeline/scripts/batch_allocator.py confirm-publish \
@@ -63,7 +69,7 @@
 
 ## 5. 双轨客观安全气囊质检（`--qc-profile v2_human_first`）
 
-- 渲染前预检：`qc_video.py preflight-film --film-dir <film> --qc-profile v2_human_first`（或由 `job.json` 自动识别）
-- 成片验收：`qc_video.py audit-render --video <mp4> --film-dir <film> --publish-json <publish.json> --qc-profile v2_human_first`（输出 `safezone-first2s.png`、`qc-report.json`、`production-telemetry.json`，显式暴露 `skipped_gates` 禁止静默跳过）
+- 渲染前预检：`qc_video.py preflight-film --film-dir <film> --qc-profile v2_human_first`（自动识别横屏源片，硬拦截 `object-fit: cover` 裁切、非等比排布框与推镜缩放动画，同时校验 `0.00s` 真人、纯 `frame(t)` 确定性与 Playwright DOM UI 安全区）
+- 成片验收：`qc_video.py audit-render --video <mp4> --film-dir <film> --publish-json <publish.json> --qc-profile v2_human_first`（输出 `safezone-first2s.png`、`qc-report.json`、`production-telemetry.json`，硬校验首 2 秒脸宽 `14.0%–30.0%` 与封面脸宽 `≤ 30.0%`，显式暴露 `skipped_gates` 禁止静默跳过）
 - 批次防撞：`qc_video.py audit-batch --batch-manifest <batch-manifest.json>`
 - 历史回滚：随时传入 `--qc-profile v1_legacy` 或检出标签 `backup/pre-v2-human-first` 切回旧版门禁。

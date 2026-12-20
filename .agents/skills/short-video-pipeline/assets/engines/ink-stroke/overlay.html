@@ -13,7 +13,7 @@
   }
   #callout {
     position: absolute;
-    left: 72px; top: 235px;
+    left: 72px; top: 295px;
     max-width: 780px;
     opacity: 0;
     transform-origin: left center;
@@ -56,7 +56,7 @@
 (function () {
   const cfg = SVPEngine.readConfig({
     beats: [
-      { start: 0.3, end: 2.2, word: "别乱买AI工具", note: "先过这三道闸", style: "underline", top: 235 }
+      { start: 0.3, end: 2.2, word: "别乱买AI工具", note: "先过这三道闸", style: "underline", top: 295 }
     ]
   });
 
@@ -118,7 +118,7 @@
         return;
       }
 
-      const topY = active.top || 235;
+      const topY = active.top || 295;
       box.style.top = topY + 'px';
       box.style.opacity = env.alpha.toFixed(4);
       wordEl.textContent = active.word || '';

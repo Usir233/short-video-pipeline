@@ -3,9 +3,10 @@
 这个工作区只做一件事：按固定流程做竖屏短视频（统一只制作 `1080×1920` 竖版视频，不制作横版），并交付抖音、小红书、视频号手动发布。本说明面向任何 agent。
 
 > **当前默认标准：`v2_human_first`（单一真源配置见 `.agents/skills/short-video-pipeline/config/{accounts,platforms,compliance-lexicon}.json`，精简执行总纲见 `references/v2-human-first.md`）**：
-> - **第 `0.00s` 全出血真人优先 + 5 套底层渲染机制互异的轻量引擎**（`assets/engines/`：`doc-lens`、`ink-stroke`、`split-ledger`、`freeze-clash`、`film-halation`；彻底废除无人无声 PPT 前置片头、旧全屏暖纸 `02-v2`、184px 小圆头像、低模 3D 摆件、撕纸挡脸与僵硬 `540px` 居中窄笼）；
-> - **全出血口语化三平台封面**（抖音 `1080×1920`、小红书 `1242×1660`、视频号 `1080×1440`；去顶部 1/3 纯色切头栏与公司 IP 红头，自动避让 Face No-Fly Zone 与抖音 3:4 主页网格，局部对比度 `≥ 4.5:1`）；
-> - **批次错峰分配 + 按发布日期聚合交付**（`scripts/batch_allocator.py` 生成 `runs/batches/<batch_id>/batch-manifest.json` 与不可变 `delivery-vN/YYYY-MM-DD/G0..G4/`，同日零同源音频撞车；复用须满足冷却期 + 换引擎 + 改形式 + 补真实素材）；
+> - **第 `0.00s` 真人优先 + 5 套底层渲染机制互异的轻量引擎**（`assets/engines/`：`doc-lens`、`ink-stroke`、`split-ledger`、`freeze-clash`、`film-halation`；彻底废除无人无声 PPT 前置片头、旧全屏暖纸 `02-v2`、184px 小圆头像、低模 3D 摆件、撕纸挡脸与僵硬 `540px` 居中窄笼）；
+> - **横屏素材零裁剪、仅等比缩放防大脸铁律**（输入为横屏 `aspect > 1.25` 如 `16:9` 时，主口播一律满宽等比 `1080×608 @ top 540`、`object-fit: contain` + 同源虚化衬底，画中画改为 `356×200` 无裁剪圆角框，三平台封面自动按原画无裁落位，**严禁 `object-fit: cover` 裁切或推镜放大成大头近景**；`qc_v2.py` 硬锁人脸宽度 `14%–30%`；原生竖屏源片继续满屏全出血）；
+> - **口语化三平台封面**（抖音 `1080×1920`、小红书 `1242×1660`、视频号 `1080×1440`；去顶部 1/3 纯色切头栏与公司 IP 红头，横屏原帧自动零裁剪等比居中 + 下方高反差标题，原生竖屏全出血，自动避让 Face No-Fly Zone 与抖音 3:4 主页网格，局部对比度 `≥ 4.5:1`）；
+> - **批次错峰分配 + 按发布日期聚合交付**（`scripts/batch_allocator.py` 生成 `runs/batches/<batch_id>/batch-manifest.json` 与不可变扁平目录 `delivery-vN/YYYY-MM-DD/00-跨境AI十亿增长局..04-老郑AI经营论/`，同日零同源音频撞车；复用须满足冷却期 + 换引擎 + 改形式 + 补真实素材）；
 > - **默认关闭 Google Flow AI 视觉生成**（仅作按需 Opt-In，免背三平台「AI 生成」声明损 B2B 信任）、**保留 `#CAIO` 固定标签**、**取消强塞企业口号**，并在 `qc_video.py` / `qc_v2.py` 保留 `--qc-profile {v1_legacy, v2_human_first}` 双轨回滚能力。
 
 所有路径都是相对路径，相对本文件所在的目录。
