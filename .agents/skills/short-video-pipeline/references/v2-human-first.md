@@ -34,9 +34,10 @@
   - **抖音横版 `4:3`**：`1440×1080`（`*-douyin-4x3.png` → 交付 `*-抖音封面-4x3.png`），左大字右抠像黄金横构图（与抖音 `3:4` 共用一套抖音标题党文案，各自独立横/竖构图）。
   - **小红书竖版 `3:4`**：`1242×1660`（`*-xhs.png` → 交付 `*-小红书封面.png`），独立小红书爆款标题党文案 + 警示色块标签 + 高亮划词撞色巨字 + 独立表情抠像。
   - **视频号竖版 `3:4`**：`1080×1440`（`*-shipinhao.png` → 交付 `*-视频号封面.png`），独立老板警示标题党文案 + 深暗电影聚光暗房底 + 金白粗衬线震撼大字 + 第三张独立表情抠像。
-- **全平台统一本地 GPU 人像抠图合成（`scripts/cutout_portrait.py` + `assets/engines/cover-cutout.js`）**：
-  - 自动从每条视频原片精选 `3–4` 张正脸/有手势好帧，调用本地 `node_modules/openfilm/models/vision/portrait.onnx`（MODNet GPU 推理）抠出透明半身 PNG 并自动做边缘去灰边净化（若用户在 `assets/portraits/` 放入棚拍高清人像照，传入 `--prefer-studio-portraits` 时优先调用）；
-  - 全部采用**深色高反差影棚底图**（保住细框眼镜与发丝干净度，并隐约透出 `G0–G4` 五账号主题色），彻底去除公司 IP 红头微标；严格满足 **Face No-Fly Zone 零压脸**、**封面脸宽 `≤ 30.0%`**、**封面文字面积 `≤ 28%`** 与 **局部对比度 `≥ 4.5:1`**。
+- **全平台统一使用用户精修透明底人像库合成（`assets/portraits/` + `scripts/portrait_pool.py` + `assets/engines/cover-cutout.js`）**：
+  - **禁用从口播视频帧自动跑模型粗抠（`auto_video_frame_cutout_enabled: false`）**：因自动抠图对发丝与细框眼镜精度不够，所有封面人像统一由用户单独提供精修**透明底 RGBA 人像 PNG**（建议 `≥ 3` 张不同表情/手势）放入 `assets/portraits/`；
+  - 做封面前调用 `python3 .agents/skills/short-video-pipeline/scripts/portrait_pool.py pick --job-key <job_id> --out-dir <job>/materials/covers/portraits` 校验透明通道并按抖音 / 小红书 / 视频号轮换分配不同姿势（若 `assets/portraits/` 为空，脚本返回退出码 `4`，流水线必须暂停请用户投递人像抠图，绝不降级回自动粗抠）；
+  - 全部采用**深色高反差影棚底图**（保住细框眼镜与发丝干净度，并隐约透出 `G0–G4` 五账号主题色），彻底去除公司 IP 红头微标；严格满足 **透明 RGBA 抠图通道校验**、**Face No-Fly Zone 零压脸**、**封面脸宽 `≤ 30.0%`**、**封面文字面积 `≤ 28%`** 与 **局部对比度 `≥ 4.5:1`**。
 - **跨平台标题党差异化与合规边界**：
   - 抖音、小红书、视频号三平台的封面标题必须**各自独立、互不雷同**（`qc_v2.py` 硬拦截任意两平台 `cover_title` 相似度 `≥ 0.65` 或封面视觉 `dHash` 距离 `< 7`）；
   - 语气锚定**极致震惊 / 情绪拉满型标题党**（强悬念、强冲突、抓包翻车、老板警示，如「99%跨境老板都被周报骗惨了」「员工说做完了 一查当场露馅」「看完这份账单老板当场傻眼」），同时严格守住 `config/compliance-lexicon.json` Tier 1 封号红线（禁广告法绝对词「第一/最顶级/稳赚/100%有效」与站外导流）。

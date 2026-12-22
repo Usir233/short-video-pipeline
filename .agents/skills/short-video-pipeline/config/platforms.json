@@ -46,16 +46,19 @@
     "closeup_span_v_threshold": 0.38
   },
   "cover_policy": {
-    "mode": "portrait_cutout_composite",
-    "portrait_model": "node_modules/openfilm/models/vision/portrait.onnx",
-    "optional_studio_portraits_dir": "assets/portraits",
+    "mode": "user_portrait_cutout_pool",
+    "portraits_dir": "assets/portraits",
+    "auto_video_frame_cutout_enabled": false,
+    "require_rgba_transparency": true,
+    "min_recommended_portraits": 3,
+    "fallback_when_portraits_missing": "pause_and_request_user_portraits",
     "backdrop_tone": "dark_high_contrast_studio",
     "require_distinct_cover_title_per_platform": true,
     "require_distinct_cover_visual_per_platform": true,
     "max_cross_platform_cover_title_similarity": 0.65,
     "min_cross_platform_cover_dhash_distance": 7,
     "title_tone": "extreme_shock_clickbait_compliant",
-    "note": "Each video outputs 4 cutout-composite studio covers: Douyin 3:4 (1080x1440) + Douyin 4:3 (1440x1080) sharing Douyin's shock headline with separate vertical/horizontal layouts, Xiaohongshu 3:4 (1242x1660) with distinct headline & note layout, and Shipinhao 3:4 (1080x1440) with distinct boss-warning headline & darkroom serif layout."
+    "note": "Each video outputs 4 studio covers using user-supplied transparent RGBA portrait PNGs from assets/portraits/ (auto video-frame matting is disabled for edge precision): Douyin 3:4 (1080x1440) + Douyin 4:3 (1440x1080) sharing Douyin's shock headline with separate vertical/horizontal layouts, Xiaohongshu 3:4 (1242x1660) with distinct headline & note layout, and Shipinhao 3:4 (1080x1440) with distinct boss-warning headline & darkroom serif layout."
   },
   "copy_policy": {
     "delivery_filename": "文案与标签.md",

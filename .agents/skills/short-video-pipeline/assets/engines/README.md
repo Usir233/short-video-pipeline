@@ -14,6 +14,6 @@
 1. **单一字幕源**：5 套引擎的 `overlay.html` 严禁自绘口播字幕，所有口播字幕统一归口 `scenes/subtitles.html`（由统一单源字幕模板 `assets/engines/subtitles-v2.html` 按 `engineId` 切换 5 套皮肤驱动，默认 `topPx: 1335`）。
 2. **纯 `window.film.frame(t)` 确定性**：零 `setTimeout` / `setInterval` / `requestAnimationFrame` / CSS `transition`。
 3. **横屏源片零裁剪、仅等比缩放（防过裁大脸）**：当输入源片为横屏（`aspect > 1.25`，如 `16:9`）时，视频主口播严格使用 `1080×608 @ top: 540px` + `object-fit: contain`（背景层 `data-role="broll"` 铺同源虚化衬底，禁止叠加 `pushSlow`/`pushSoft` 推镜放大）；演示期画中画统一用 `356×200 @ left: 44px; top: 1090px` 无裁剪圆角框。对应五套引擎默认浮层高度已同步适配（`doc-lens` `top: 265` + 连载卡 `1172`、`ink-stroke` `295`、`split-ledger` `255`、`freeze-clash` `290`、`film-halation` `y: 350`）。原生竖屏源片维持满屏全出血。
-4. **四张平台差异化人像抠图封面（`cover-cutout.js` + `scripts/cutout_portrait.py`）**：每支视频产出 4 张封面（抖音 `3:4` `1080×1440` 上字下像 + 抖音 `4:3` `1440×1080` 左字右像、小红书 `1242×1660` 色块标签高亮词版式、视频号 `1080×1440` 深暗电影聚光衬线版式），全部使用本地 GPU `portrait.onnx` 抠出的半身透明人像 PNG（可选 `assets/portraits/` 棚拍覆盖）合成于深色高反差影棚底，三平台标题党文案、人像表情与排版必须互异。
+4. **四张平台差异化精修人像抠图封面（`assets/portraits/` + `scripts/portrait_pool.py` + `cover-cutout.js`）**：每支视频产出 4 张封面（抖音 `3:4` `1080×1440` 上字下像 + 抖音 `4:3` `1440×1080` 左字右像、小红书 `1242×1660` 色块标签高亮词版式、视频号 `1080×1440` 深暗电影聚光衬线版式），**关闭从视频帧自动粗抠**，全部读取用户单独提供的 `assets/portraits/` 透明底 RGBA 人像 PNG 合成于深色高反差影棚底（空库时暂停提示用户投递），三平台标题党文案、人像姿势与排版必须互异。
 5. **单向平台 UI 避让 + 面部禁飞区**：所有浮层与封面自动避让平台 UI 禁区（顶栏 `y<150`、右栏 `x>936 & y∈[840,1540]`、底栏 `y>1560`）与 Face No-Fly Zone，绝不压人物眼眉口鼻，成片与封面人脸宽度硬控 `14.0%–30.0%`。
 6. **默认零 AI 视觉素材**：主流程 `ai_visual_count = 0`（Google Flow 退为显式 Opt-In），保住真人 B2B 信任度。

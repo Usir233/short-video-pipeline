@@ -127,6 +127,7 @@
         portraitScale: 1.0,
         portraitOffsetX: 0,
         portraitOffsetY: 0,
+        portraitFlipX: false,
       },
       userCfg || {}
     );
@@ -214,6 +215,9 @@
     pImg.className = 'portrait-img';
     pImg.alt = 'speaker cutout';
     pImg.src = cfg.cutoutImage || cfg.image || '';
+    if (cfg.portraitFlipX) {
+      pImg.style.transform = 'scaleX(-1)';
+    }
 
     const pScale = Number(cfg.portraitScale || 1.0);
     const ox = Number(cfg.portraitOffsetX || 0);

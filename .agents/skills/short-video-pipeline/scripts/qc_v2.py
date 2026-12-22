@@ -1110,6 +1110,32 @@ def audit_render_v2(
                         skipped_gates.append(f"cover_dom_{vkey}: sibling cover html not found")
                         warnings.append(f"[{vkey}] 未找到封面源 HTML，无法执行 Face No-Fly Zone 与局部对比度核验（已记录到 skipped_gates）")
                     else:
+                        # Verify user-supplied transparent RGBA portrait cutout when cover_policy requires it
+                        if cover_policy.get("require_rgba_transparency", False) and cspec.get("variant") != "legacy_9x16":
+                            html_src = html_cand.read_text(encoding="utf-8", errors="replace")
+                            cm = re.search(r'"cutoutImage"\s*:\s*"([^"]+)"', html_src) or re.search(r'"image"\s*:\s*"([^"]+)"', html_src)
+                            if cm:
+                                img_ref = cm.group(1).strip()
+                                ref_p = (html_cand.parent / img_ref).resolve()
+                                if not ref_p.is_file():
+                                    hard_failures.append(f"[{vkey}] 封面引用的人像抠图文件不存在: {img_ref}")
+                                else:
+                                    import numpy as np  # type: ignore
+
+                                    raw_b = np.fromfile(str(ref_p), dtype=np.uint8)
+                                    raw_img = cv2.imdecode(raw_b, cv2.IMREAD_UNCHANGED)
+                                    has_alpha = (
+                                        raw_img is not None
+                                        and raw_img.ndim == 3
+                                        and raw_img.shape[2] == 4
+                                        and (float(np.count_nonzero(raw_img[:, :, 3] < 250)) / float(raw_img.shape[0] * raw_img.shape[1])) >= 0.05
+                                    )
+                                    if not has_alpha:
+                                        hard_failures.append(
+                                            f"[{vkey}] 封面未使用透明底精修人像 RGBA PNG（实测 '{img_ref}' 无透明通道；请从用户提供的 assets/portraits/ 选用透明底人像抠图）"
+                                        )
+                                    else:
+                                        cover_rec["portrait_cutout_rgba"] = True
                         dom_c, dom_err = _probe_dom_with_playwright(
                             [{"id": vkey, "file": str(html_cand.resolve()), "width": cw, "height": ch, "times": [None]}]
                         )
