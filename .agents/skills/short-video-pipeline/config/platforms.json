@@ -46,9 +46,13 @@
     "closeup_span_v_threshold": 0.38
   },
   "cover_policy": {
-    "mode": "user_portrait_cutout_pool",
+    "mode": "chat_attached_portrait_birefnet_matting",
     "intake_channel": "chat_attachment_primary",
+    "accept_raw_portrait_photos": true,
+    "accept_transparent_rgba_png": true,
     "accept_zip_for_lossless_alpha": true,
+    "portrait_matting_engine": "birefnet-portrait-fp16",
+    "portrait_matting_model_relpath": ".local/models/birefnet-portrait-fp16.onnx",
     "portraits_dir": "assets/portraits",
     "auto_video_frame_cutout_enabled": false,
     "require_rgba_transparency": true,
@@ -60,7 +64,7 @@
     "max_cross_platform_cover_title_similarity": 0.65,
     "min_cross_platform_cover_dhash_distance": 7,
     "title_tone": "extreme_shock_clickbait_compliant",
-    "note": "Each video outputs 4 studio covers using user-provided transparent RGBA portrait PNGs attached directly in chat (ingested into workspace via scripts/portrait_pool.py ingest, cached in assets/portraits/ for batch reuse; auto video-frame matting is disabled for edge precision): Douyin 3:4 (1080x1440) + Douyin 4:3 (1440x1080) sharing Douyin's shock headline with separate vertical/horizontal layouts, Xiaohongshu 3:4 (1242x1660) with distinct headline & note layout, and Shipinhao 3:4 (1080x1440) with distinct boss-warning headline & darkroom serif layout."
+    "note": "Each video outputs 4 studio covers using user-attached portrait photos from chat (raw JPG/PNG/WebP with background are automatically cut out via local RTX CUDA BiRefNet-portrait 1024x1024 FP16 ONNX + 2-pass tight-ROI + foreground color decontamination; already-transparent RGBA PNGs pass through untouched; results cache in assets/portraits/ for batch reuse; auto video-frame extraction/matting remains disabled): Douyin 3:4 (1080x1440) + Douyin 4:3 (1440x1080) sharing Douyin's shock headline with separate vertical/horizontal layouts, Xiaohongshu 3:4 (1242x1660) with distinct headline & note layout, and Shipinhao 3:4 (1080x1440) with distinct boss-warning headline & darkroom serif layout."
   },
   "copy_policy": {
     "delivery_filename": "文案与标签.md",

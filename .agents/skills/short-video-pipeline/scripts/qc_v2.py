@@ -1132,7 +1132,7 @@ def audit_render_v2(
                                     )
                                     if not has_alpha:
                                         hard_failures.append(
-                                            f"[{vkey}] 封面未使用透明底精修人像 RGBA PNG（实测 '{img_ref}' 无透明通道；请将用户对话附带的透明底人像 PNG 经 portrait_pool.py ingest 导入后使用）"
+                                            f"[{vkey}] 封面未使用透明底人像抠图 RGBA PNG（实测 '{img_ref}' 无透明通道；请先将用户对话附带的人像照片经 portrait_pool.py ingest［BiRefNet-portrait GPU 抠图］处理后使用）"
                                         )
                                     else:
                                         cover_rec["portrait_cutout_rgba"] = True
