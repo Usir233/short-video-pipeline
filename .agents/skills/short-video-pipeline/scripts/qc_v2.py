@@ -623,13 +623,75 @@ def _estimate_band_contrast(bgr: Any, box: dict[str, int]) -> float:
     return round((hi + 0.05) / (lo + 0.05), 2)
 
 
+_EMOJI_RE = re.compile(
+    "["
+    "\U0001F300-\U0001FAFF"
+    "\u2600-\u27BF"
+    "\uFE0F"
+    "]+",
+    flags=re.UNICODE,
+)
+
+_CLICKBAIT_CUE_RE = re.compile(
+    r"(?:骗|坑|傻眼|露馅|翻车|连夜|别再|千万|居然|竟然|竟|白烧|白花|血亏|亏穿|亏惨|踩坑|吓|醒醒|惊呆|震惊|彻底|真敢|小心|完蛋|真相|扒开|狠|甩锅|糊弄|演戏|买单|傻了|慌了|炸了|离谱|扎心|崩溃|看呆|后悔|白干|全废|套路|揭穿|当场|直接|死穴|致命|\d+%|\d+万|\d+倍)"
+)
+
+
+def _norm_cjk_chars(s: str) -> str:
+    return re.sub(r"[\s,，.。!！?？、:：;；\"'“”‘’()（）\[\]【】「」『』\-—–·•|/\\]+", "", s or "").lower()
+
+
+def _text_bigram_sim(a: str, b: str) -> float:
+    na, nb = _norm_cjk_chars(a), _norm_cjk_chars(b)
+    if not na or not nb:
+        return 0.0
+    if na == nb:
+        return 1.0
+    if len(na) < 2 or len(nb) < 2:
+        sa, sb = set(na), set(nb)
+    else:
+        sa = {na[i : i + 2] for i in range(len(na) - 1)}
+        sb = {nb[i : i + 2] for i in range(len(nb) - 1)}
+    inter = len(sa & sb)
+    union = len(sa | sb)
+    return float(inter) / float(union) if union else 0.0
+
+
+def _find_banned_copy_symbols(text: str, banned_list: list[str], ban_emojis: bool = True) -> list[str]:
+    found: list[str] = []
+    for sym in banned_list:
+        if sym and sym in text and sym not in found:
+            found.append(sym)
+    if ban_emojis:
+        em = _EMOJI_RE.findall(text)
+        if em:
+            found.append(f"emoji({em[0]})")
+    return found
+
+
+def _compute_dhash64_bgr(img: Any) -> int:
+    import cv2  # type: ignore
+
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    small = cv2.resize(gray, (9, 8), interpolation=cv2.INTER_AREA)
+    bits = 0
+    for r in range(8):
+        for c in range(8):
+            bits = (bits << 1) | (1 if int(small[r, c]) > int(small[r, c + 1]) else 0)
+    return bits
+
+
+def _hamming64(a: int, b: int) -> int:
+    return (a ^ b).bit_count()
+
+
 def audit_publish_v2(
     publish_json_path: Path,
     ai_visual_count: int,
     hard_failures: list[str],
     warnings: list[str],
 ) -> dict[str, Any]:
-    """Tiered 2026 compliance & conversion check driven by config/{platforms,compliance-lexicon}.json."""
+    """Tiered 2026 compliance, copy cleanliness, cross-platform cover distinctness & conversion check."""
     plat_cfg = load_json_config("platforms.json")
     lex_cfg = load_json_config("compliance-lexicon.json")
     data = json.loads(publish_json_path.read_text(encoding="utf-8"))
@@ -638,12 +700,17 @@ def audit_publish_v2(
     cross_map = lex_cfg.get("cross_platform_mask_map", {})
     exemptions = lex_cfg.get("platform_self_reference_exemptions", {})
     jargon_ban = lex_cfg.get("abstract_jargon_cover_ban", [])
+    cover_policy = plat_cfg.get("cover_policy", {})
+    copy_policy = plat_cfg.get("copy_policy", {})
+    banned_syms = list(copy_policy.get("banned_copy_symbols") or [])
+    ban_emojis = bool(copy_policy.get("ban_emojis_in_copy", True))
 
     platforms_node = data.get("platforms") if isinstance(data.get("platforms"), dict) else data
     summary: dict[str, Any] = {"required_fixed_tag": plat_cfg.get("required_fixed_tag"), "platforms": {}}
 
     slogan_enabled = bool(plat_cfg.get("corporate_slogan_enabled", False))
     slogan_text = str(plat_cfg.get("corporate_slogan_text") or "").strip()
+    cover_titles_by_plat: dict[str, str] = {}
 
     for pname, pspec in plat_cfg["platforms"].items():
         pobj = platforms_node.get(pname)
@@ -656,6 +723,8 @@ def audit_publish_v2(
             cover_title = " ".join(str(x).strip() for x in raw_ct if str(x).strip())
         else:
             cover_title = str(raw_ct or "")
+        if cover_title.strip():
+            cover_titles_by_plat[pname] = cover_title.strip()
         pinned = str(pobj.get("pinned_comment") or "")
         native_decl = str(pobj.get("native_declaration") or "")
         raw_topics = pobj.get("topics") or []
@@ -689,6 +758,23 @@ def audit_publish_v2(
             hard_failures.append(f"[{pname}] 缺少作者保留固定标签 #{plat_cfg.get('required_fixed_tag')}")
         if not slogan_enabled and slogan_text and slogan_text in desc:
             warnings.append(f"[{pname}] desc 含已停用的强塞企业口号 '{slogan_text}'（v2_human_first 默认关闭强塞口号）")
+
+        # 1b. Copy cleanliness (no special symbols or emojis hurting copy-paste)
+        for fld_name, fld_val in [("title", title), ("desc", desc), ("pinned_comment", pinned)]:
+            bad_syms = _find_banned_copy_symbols(fld_val, banned_syms, ban_emojis=ban_emojis)
+            if bad_syms:
+                hard_failures.append(
+                    f"[{pname}] {fld_name} 含禁用特殊符号或表情 {bad_syms}（只保留中文常用标点「，。？！、：」与换行，便于直接复制粘贴）"
+                )
+
+        # 1c. Shipinhao short title clickbait check
+        short_title_clickbait = None
+        if pname == "shipinhao" and copy_policy.get("shipinhao_short_title_clickbait_required", True):
+            short_title_clickbait = bool(_CLICKBAIT_CUE_RE.search(title))
+            if not short_title_clickbait:
+                warnings.append(
+                    f"[shipinhao] 短标题 '{title}' 偏平淡，缺少情绪冲突/悬念反转等标题党特征词（如 骗惨/傻眼/露馅/翻车/连夜/白烧/别再/千万）"
+                )
 
         # 2. Tier 1 hard redlines + cross-platform masking (with self-reference exemption!)
         full_text = "\n".join([title, desc, cover_title, pinned])
@@ -727,13 +813,49 @@ def audit_publish_v2(
         if not pinned.strip():
             warnings.append(f"[{pname}] 缺少置顶诊断首评 pinned_comment（建议补充三选一业务痛点提问承接转化）")
 
-        summary["platforms"][pname] = {
+        plat_rec: dict[str, Any] = {
             "title_len": len(title),
             "desc_len": len(desc),
             "topics_count": len(topics),
             "has_required_tag": req_tag in {t.lower() for t in topics},
             "has_pinned_comment": bool(pinned.strip()),
         }
+        if short_title_clickbait is not None:
+            plat_rec["short_title_has_clickbait"] = short_title_clickbait
+        summary["platforms"][pname] = plat_rec
+
+    # 6. Cross-platform cover_title distinctness hard gate
+    if cover_policy.get("require_distinct_cover_title_per_platform", True) and len(cover_titles_by_plat) >= 2:
+        max_sim = float(cover_policy.get("max_cross_platform_cover_title_similarity", 0.65))
+        pnames = list(cover_titles_by_plat.keys())
+        for i in range(len(pnames)):
+            for j in range(i + 1, len(pnames)):
+                pa, pb = pnames[i], pnames[j]
+                sim = _text_bigram_sim(cover_titles_by_plat[pa], cover_titles_by_plat[pb])
+                if sim >= max_sim:
+                    hard_failures.append(
+                        f"跨平台封面标题雷同({pa} vs {pb}, 相似度={sim:.2f} >= {max_sim:.2f}): "
+                        f"'{cover_titles_by_plat[pa]}' vs '{cover_titles_by_plat[pb]}'（抖音/小红书/视频号必须各写不同标题党封面文案）"
+                    )
+
+    # 7. Clean copy.md Markdown-clutter gate (no >, **, `)
+    if copy_policy.get("ban_markdown_in_copy_md", True):
+        copy_md_p = publish_json_path.parent / "copy.md"
+        if copy_md_p.is_file():
+            cm_txt = copy_md_p.read_text(encoding="utf-8", errors="replace")
+            md_hits: list[str] = []
+            if re.search(r"(?m)^\s*>\s*", cm_txt):
+                md_hits.append("引用符号(> )")
+            if "**" in cm_txt:
+                md_hits.append("加粗符号(**)")
+            if "`" in cm_txt:
+                md_hits.append("反引号(`)")
+            if re.search(r"(?m)^\s*-\s+", cm_txt):
+                md_hits.append("列表符号(- )")
+            if md_hits:
+                hard_failures.append(
+                    f"copy.md 含 Markdown 复制干扰符号 {md_hits}（请用 batch_allocator.py render-copy 生成顶格纯文本格式）"
+                )
 
     if not summary["platforms"]:
         warnings.append("publish.json 未包含任何已配置平台 (douyin/xhs/shipinhao)")
@@ -890,7 +1012,7 @@ def audit_render_v2(
         skipped_gates.append(f"first2s_cv_check: {e}")
         hard_failures.append(f"首 2 秒视觉检查异常（禁止静默放行）: {e}")
 
-    # 3. Airbag 2: Full-bleed Covers + Face No-Fly Zone + Local Contrast >= 4.5:1
+    # 3. Airbag 2: 4-Cover Cutout Studio Covers (Douyin 3:4 + 4:3, XHS 3:4, Shipinhao 3:4) + Face No-Fly Zone + Contrast + Cross-Platform Distinctness
     covers_summary: dict[str, Any] = {}
     eff_covers_dir = None if skip_covers else covers_dir
     if not skip_covers and eff_covers_dir is None and film_dir is not None:
@@ -902,86 +1024,150 @@ def audit_render_v2(
         try:
             import cv2  # type: ignore
 
+            cover_policy = plat_cfg.get("cover_policy", {})
+            plat_primary_dhash: dict[str, int] = {}
+
             for pname, pspec in plat_cfg["platforms"].items():
-                matches = sorted(eff_covers_dir.glob(f"*{pspec['cover_suffix']}"))
-                if not matches:
-                    continue
-                cf = matches[0]
-                img = cv2.imread(str(cf))
-                if img is None:
-                    hard_failures.append(f"封面无法读取: {rel_path(cf)}")
-                    continue
-                ch, cw = img.shape[:2]
-                if (cw, ch) != (pspec["cover_width"], pspec["cover_height"]):
-                    hard_failures.append(
-                        f"[{pname}] 封面尺寸错误: {cw}x{ch} != {pspec['cover_width']}x{pspec['cover_height']}"
-                    )
-                finfo, ferr = _detect_face_box_bgr(img, qc_mod)
-                if ferr:
-                    skipped_gates.append(f"cover_face_{pname}: {ferr}")
-                elif not (finfo and finfo.get("has_face")):
-                    warnings.append(f"[{pname}] 封面未检出清晰人像脸部（v2_human_first 建议使用全出血真人封面）")
-                else:
-                    cover_max_fw = float(airbags.get("cover_max_face_width_pct", 30.0))
-                    cfw = float(finfo.get("face_width_pct", 0.0))
-                    if cfw > cover_max_fw:
-                        hard_failures.append(
-                            f"[{pname}] 封面人脸占比过大（过裁大头拦截）: {cfw:.1f}% > 上限 {cover_max_fw:.1f}%，横屏原帧必须采用 object-fit: contain 零裁剪等比缩放"
-                        )
-                # Locate sibling or materials/covers HTML for Playwright Face No-Fly Zone + contrast
-                html_cands = [cf.with_suffix(".html"), eff_covers_dir / f"{pname}.html", eff_covers_dir / f"cover-{pname}.html"]
-                if film_dir is not None:
-                    mc = film_dir.parent / "materials" / "covers"
-                    html_cands.extend([mc / cf.with_suffix(".html").name, mc / f"{pname}.html", mc / f"cover-{pname}.html"])
-                html_cand = next((p for p in html_cands if p.is_file()), None)
-                cover_rec: dict[str, Any] = {"file": rel_path(cf), "size": [cw, ch], "face": finfo}
-                if html_cand is None:
-                    skipped_gates.append(f"cover_dom_{pname}: sibling cover html not found")
-                    warnings.append(f"[{pname}] 未找到封面源 HTML，无法执行 Face No-Fly Zone 与局部对比度核验（已记录到 skipped_gates）")
-                else:
-                    dom_c, dom_err = _probe_dom_with_playwright(
-                        [{"id": pname, "file": str(html_cand.resolve()), "width": cw, "height": ch, "times": [None]}]
-                    )
-                    if dom_err or not dom_c:
-                        skipped_gates.append(f"cover_dom_{pname}: {dom_err}")
+                cov_specs = pspec.get("covers") or [
+                    {
+                        "variant": "default",
+                        "width": pspec["cover_width"],
+                        "height": pspec["cover_height"],
+                        "aspect": pspec.get("cover_aspect", ""),
+                        "suffix": pspec["cover_suffix"],
+                    }
+                ]
+                found_variants: list[tuple[dict[str, Any], Path]] = []
+                missing_variants: list[str] = []
+                for cspec in cov_specs:
+                    matches = sorted(eff_covers_dir.glob(f"*{cspec['suffix']}"))
+                    if matches:
+                        found_variants.append((cspec, matches[0]))
                     else:
-                        tboxes = (dom_c.get(pname) or [{}])[0].get("boxes") or []
-                        total_area = sum(b["w"] * b["h"] for b in tboxes)
-                        area_r = total_area / float(cw * ch)
-                        cover_rec["title_area_ratio"] = round(area_r, 3)
-                        if area_r > airbags["cover_text_max_area_ratio"]:
-                            hard_failures.append(
-                                f"[{pname}] 封面标题面积超标({area_r:.1%} > {airbags['cover_text_max_area_ratio']:.0%})"
+                        missing_variants.append(str(cspec.get("variant") or cspec["suffix"]))
+
+                # Backward-compatible fallback for older single-cover Douyin 9:16 runs
+                if not found_variants and pname == "douyin":
+                    leg_matches = sorted(eff_covers_dir.glob("*-douyin.png"))
+                    if leg_matches:
+                        found_variants.append(
+                            (
+                                {
+                                    "variant": "legacy_9x16",
+                                    "width": 1080,
+                                    "height": 1920,
+                                    "aspect": "9:16",
+                                    "suffix": "-douyin.png",
+                                },
+                                leg_matches[0],
                             )
-                        min_cr: float | None = None
-                        for b in tboxes:
-                            if pname == "douyin":
-                                crop = plat_cfg["douyin_profile_3x4_crop_1080x1920"]
-                                y_max = crop["y1"] - 20
-                                if b["y"] < crop["y0"] or b["bottom"] > y_max:
-                                    hard_failures.append(
-                                        f"[douyin] 封面标题越出主页 3:4 网格安全区 (y={b['y']}..{b['bottom']}, 需 {crop['y0']}..{y_max})"
-                                    )
-                            if finfo and finfo.get("has_face"):
-                                exp = airbags["face_no_fly_expand_ratio"]
-                                chin_exp = min(exp, 0.05)
-                                nf = {
-                                    "x": int(finfo["x"] - finfo["w"] * exp),
-                                    "y": int(finfo["y"] - finfo["h"] * exp),
-                                    "right": int(finfo["right"] + finfo["w"] * exp),
-                                    "bottom": int(finfo["bottom"] + finfo["h"] * chin_exp),
-                                }
-                                if _rect_intersection_area(b, nf) > 0:
-                                    hard_failures.append(f"[{pname}] 封面标题压住人脸禁飞区 (title={b['y']}..{b['bottom']}, face={nf['y']}..{nf['bottom']})")
-                            cr = _estimate_band_contrast(img, b)
-                            min_cr = cr if min_cr is None else min(min_cr, cr)
-                            if cr < airbags["min_local_contrast_ratio"]:
+                        )
+                        warnings.append(
+                            "[douyin] 仍在使用旧版单张 9:16 封面；新标准要求同时输出抖音 3:4 (1080x1440) 与 4:3 (1440x1080) 两张人像抠图封面"
+                        )
+                elif found_variants and missing_variants:
+                    hard_failures.append(
+                        f"[{pname}] 封面变体不完整，缺少 {missing_variants}（抖音须同时输出 3:4 [1080x1440] 与 4:3 [1440x1080] 两张封面）"
+                    )
+
+                for cspec, cf in found_variants:
+                    vkey = pname if len(cov_specs) == 1 and cspec.get("variant") != "legacy_9x16" else f"{pname}_{cspec['variant']}"
+                    img = cv2.imread(str(cf))
+                    if img is None:
+                        hard_failures.append(f"封面无法读取: {rel_path(cf)}")
+                        continue
+                    ch, cw = img.shape[:2]
+                    if (cw, ch) != (cspec["width"], cspec["height"]):
+                        hard_failures.append(
+                            f"[{vkey}] 封面尺寸错误: {cw}x{ch} != {cspec['width']}x{cspec['height']}"
+                        )
+                    if pname not in plat_primary_dhash:
+                        plat_primary_dhash[pname] = _compute_dhash64_bgr(img)
+                    finfo, ferr = _detect_face_box_bgr(img, qc_mod)
+                    if ferr:
+                        skipped_gates.append(f"cover_face_{vkey}: {ferr}")
+                    elif not (finfo and finfo.get("has_face")):
+                        warnings.append(f"[{vkey}] 封面未检出清晰人像脸部（v2_human_first 要求人像抠图真人封面）")
+                    else:
+                        cover_max_fw = float(airbags.get("cover_max_face_width_pct", 30.0))
+                        cfw = float(finfo.get("face_width_pct", 0.0))
+                        if cfw > cover_max_fw:
+                            hard_failures.append(
+                                f"[{vkey}] 封面人脸占比过大（过裁大头拦截）: {cfw:.1f}% > 上限 {cover_max_fw:.1f}%，请缩小抠图缩放比保持双肩舒展"
+                            )
+                    html_cands = [
+                        cf.with_suffix(".html"),
+                        eff_covers_dir / f"{vkey}.html",
+                        eff_covers_dir / f"{pname}.html",
+                        eff_covers_dir / f"cover-{vkey}.html",
+                    ]
+                    if film_dir is not None:
+                        mc = film_dir.parent / "materials" / "covers"
+                        html_cands.extend([mc / cf.with_suffix(".html").name, mc / f"{vkey}.html", mc / f"{pname}.html"])
+                    html_cand = next((p for p in html_cands if p.is_file()), None)
+                    cover_rec: dict[str, Any] = {"file": rel_path(cf), "size": [cw, ch], "face": finfo}
+                    if html_cand is None:
+                        skipped_gates.append(f"cover_dom_{vkey}: sibling cover html not found")
+                        warnings.append(f"[{vkey}] 未找到封面源 HTML，无法执行 Face No-Fly Zone 与局部对比度核验（已记录到 skipped_gates）")
+                    else:
+                        dom_c, dom_err = _probe_dom_with_playwright(
+                            [{"id": vkey, "file": str(html_cand.resolve()), "width": cw, "height": ch, "times": [None]}]
+                        )
+                        if dom_err or not dom_c:
+                            skipped_gates.append(f"cover_dom_{vkey}: {dom_err}")
+                        else:
+                            tboxes = (dom_c.get(vkey) or [{}])[0].get("boxes") or []
+                            total_area = sum(b["w"] * b["h"] for b in tboxes)
+                            area_r = total_area / float(cw * ch)
+                            cover_rec["title_area_ratio"] = round(area_r, 3)
+                            if area_r > airbags["cover_text_max_area_ratio"]:
                                 hard_failures.append(
-                                    f"[{pname}] 封面文字局部对比度不足({cr:.2f}:1 < {airbags['min_local_contrast_ratio']}:1)"
+                                    f"[{vkey}] 封面标题面积超标({area_r:.1%} > {airbags['cover_text_max_area_ratio']:.0%})"
                                 )
-                        if min_cr is not None:
-                            cover_rec["local_contrast"] = min_cr
-                covers_summary[pname] = cover_rec
+                            min_cr: float | None = None
+                            for b in tboxes:
+                                if pname == "douyin" and (ch / float(max(1, cw))) > 1.55:
+                                    crop = plat_cfg["douyin_profile_3x4_crop_1080x1920"]
+                                    y_max = crop["y1"] - 20
+                                    if b["y"] < crop["y0"] or b["bottom"] > y_max:
+                                        hard_failures.append(
+                                            f"[{vkey}] 封面标题越出主页 3:4 网格安全区 (y={b['y']}..{b['bottom']}, 需 {crop['y0']}..{y_max})"
+                                        )
+                                if finfo and finfo.get("has_face"):
+                                    exp = airbags["face_no_fly_expand_ratio"]
+                                    chin_exp = min(exp, 0.05)
+                                    nf = {
+                                        "x": int(finfo["x"] - finfo["w"] * exp),
+                                        "y": int(finfo["y"] - finfo["h"] * exp),
+                                        "right": int(finfo["right"] + finfo["w"] * exp),
+                                        "bottom": int(finfo["bottom"] + finfo["h"] * chin_exp),
+                                    }
+                                    if _rect_intersection_area(b, nf) > 0:
+                                        hard_failures.append(
+                                            f"[{vkey}] 封面标题压住人脸禁飞区 (title={b['y']}..{b['bottom']}, face={nf['y']}..{nf['bottom']})"
+                                        )
+                                cr = _estimate_band_contrast(img, b)
+                                min_cr = cr if min_cr is None else min(min_cr, cr)
+                                if cr < airbags["min_local_contrast_ratio"]:
+                                    hard_failures.append(
+                                        f"[{vkey}] 封面文字局部对比度不足({cr:.2f}:1 < {airbags['min_local_contrast_ratio']}:1)"
+                                    )
+                            if min_cr is not None:
+                                cover_rec["local_contrast"] = min_cr
+                    covers_summary[vkey] = cover_rec
+
+            # Cross-platform visual distinctness check (Douyin vs XHS vs Shipinhao)
+            if cover_policy.get("require_distinct_cover_visual_per_platform", True) and len(plat_primary_dhash) >= 2:
+                min_dist = int(cover_policy.get("min_cross_platform_cover_dhash_distance", 7))
+                pkeys = list(plat_primary_dhash.keys())
+                for i in range(len(pkeys)):
+                    for j in range(i + 1, len(pkeys)):
+                        pa, pb = pkeys[i], pkeys[j]
+                        dist = _hamming64(plat_primary_dhash[pa], plat_primary_dhash[pb])
+                        if dist < min_dist:
+                            hard_failures.append(
+                                f"跨平台封面画面高度雷同({pa} vs {pb}, dHash距离={dist} < {min_dist})，三平台须使用不同人像抠图与差异化排版"
+                            )
         except Exception as e:
             skipped_gates.append(f"cover_cv_audit: {e}")
 

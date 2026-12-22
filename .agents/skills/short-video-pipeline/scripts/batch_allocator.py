@@ -548,6 +548,10 @@ def cmd_deliver(args: argparse.Namespace) -> int:
         date_acct_counts[k_da] = date_acct_counts.get(k_da, 0) + 1
 
     cover_cn_map = {
+        "-douyin-3x4.png": "抖音封面-3x4.png",
+        "-douyin-4x3.png": "抖音封面-4x3.png",
+        "douyin-3x4.png": "抖音封面-3x4.png",
+        "douyin-4x3.png": "抖音封面-4x3.png",
         "-douyin.png": "抖音封面.png",
         "-xhs.png": "小红书封面.png",
         "-shipinhao.png": "视频号封面.png",
@@ -609,8 +613,12 @@ def cmd_deliver(args: argparse.Namespace) -> int:
                 _link_or_copy(copy_md, dst)
                 entry_summary["files"].append(rel_path(dst))
             elif pub_json.is_file():
-                dst = dest_job_dir / (f"{acct_folder}-{clip_stem}-publish.json" if multi_same_day else "publish.json")
-                _link_or_copy(pub_json, dst)
+                # Auto-render clean zero-Markdown copy-ready 文案与标签.md from publish.json
+                pub_data = json.loads(pub_json.read_text(encoding="utf-8"))
+                clean_txt = render_clean_copy_md(pub_data)
+                copy_md.write_text(clean_txt, encoding="utf-8")
+                dst = dest_job_dir / copy_out_name
+                _link_or_copy(copy_md, dst)
                 entry_summary["files"].append(rel_path(dst))
 
             append_jsonl(
@@ -644,7 +652,7 @@ def cmd_deliver(args: argparse.Namespace) -> int:
         "",
         f"- **生成时间**：{now_iso}",
         f"- **已就绪成片**：{delivered_count} / {len(manifest.get('jobs', []))}（待渲染：{pending_count}）",
-        "- **怎么发（无套娃直发）**：每天只打开当天 `YYYY-MM-DD/` 文件夹，里面直接平铺 **`00-跨境AI十亿增长局` ～ `04-老郑AI经营论`** 5 个账号文件夹，进去直接上传成片 `.mp4`、3 张平台中文封面和 `文案与标签.md` 即可。",
+        "- **怎么发（无套娃直发）**：每天只打开当天 `YYYY-MM-DD/` 文件夹，里面直接平铺 **`00-跨境AI十亿增长局` ～ `04-老郑AI经营论`** 5 个账号文件夹，进去直接上传成片 `.mp4`、4 张平台抠图封面（抖音 `3:4` 与 `4:3`、小红书、视频号）和纯文本 `文案与标签.md`（零 Markdown 干扰符号，拖选即可粘贴）。",
         "- **转化与置顶提醒**：发前确认主页简介写清目标客群；视频号可在发布页手动挂企微客服/留资组件；发后立刻把 `文案与标签.md` 里的「首评置顶」发出并置顶。",
         "",
     ]
@@ -676,6 +684,109 @@ def cmd_deliver(args: argparse.Namespace) -> int:
             indent=2,
         )
     )
+    return 0
+
+
+def _format_topics_plain(raw_topics: Any) -> str:
+    if isinstance(raw_topics, str):
+        items = [t.strip().lstrip("#") for t in re.split(r"[,，\s]+", raw_topics) if t.strip()]
+    else:
+        items = [str(t).strip().lstrip("#") for t in (raw_topics or []) if str(t).strip()]
+    return " ".join(f"#{t}" for t in items)
+
+
+def render_clean_copy_md(pub_data: dict[str, Any]) -> str:
+    """Render zero-Markdown, flush-left plain-text 文案与标签.md for effortless copy-paste."""
+    platforms_node = pub_data.get("platforms") if isinstance(pub_data.get("platforms"), dict) else pub_data
+    acct = str(pub_data.get("account_ip_name") or pub_data.get("account_group") or "").strip()
+    job_id = str(pub_data.get("job_id") or "").strip()
+    sched = str(pub_data.get("scheduled_date") or "").strip()
+
+    out: list[str] = []
+    header_parts = [x for x in [acct, job_id, sched] if x]
+    if header_parts:
+        out.append(" ".join(header_parts))
+        out.append("")
+
+    order = [
+        ("douyin", "抖音", "标题"),
+        ("xhs", "小红书", "标题"),
+        ("shipinhao", "视频号", "短标题"),
+    ]
+    for pname, plabel, title_label in order:
+        pobj = platforms_node.get(pname)
+        if not isinstance(pobj, dict):
+            continue
+        out.append(plabel)
+        out.append("")
+
+        raw_ct = pobj.get("cover_title")
+        if isinstance(raw_ct, list):
+            ct = " ".join(str(x).strip() for x in raw_ct if str(x).strip())
+        else:
+            ct = str(raw_ct or "").strip()
+        if ct:
+            out.append("封面标题")
+            out.append(ct)
+            out.append("")
+
+        title = str(pobj.get("title") or "").strip()
+        if title:
+            out.append(title_label)
+            out.append(title)
+            out.append("")
+
+        desc = str(pobj.get("desc") or "").strip()
+        if desc:
+            out.append("正文")
+            out.append(desc)
+            out.append("")
+
+        topics_str = _format_topics_plain(pobj.get("topics"))
+        if topics_str:
+            out.append("话题")
+            out.append(topics_str)
+            out.append("")
+
+        pinned = str(pobj.get("pinned_comment") or "").strip()
+        if pinned:
+            out.append("置顶首评")
+            out.append(pinned)
+            out.append("")
+
+        decl = str(pobj.get("native_declaration") or "").strip()
+        if decl:
+            out.append("发布提醒")
+            out.append(decl)
+            out.append("")
+
+        out.append("")
+
+    chapters = pub_data.get("chapters")
+    if isinstance(chapters, list) and chapters:
+        out.append("章节看点")
+        for ch in chapters:
+            if isinstance(ch, dict):
+                tm = str(ch.get("time") or "").strip()
+                tt = str(ch.get("title") or "").strip()
+                if tm or tt:
+                    out.append(f"{tm} {tt}".strip())
+        out.append("")
+
+    return "\n".join(out).rstrip() + "\n"
+
+
+def cmd_render_copy(args: argparse.Namespace) -> int:
+    pub_p = Path(args.publish_json).resolve()
+    if not pub_p.is_file():
+        print(json.dumps({"ok": False, "error": f"publish.json not found: {pub_p}"}, ensure_ascii=False))
+        return 2
+    pub_data = json.loads(pub_p.read_text(encoding="utf-8"))
+    out_p = Path(args.out).resolve() if args.out else (pub_p.parent / "copy.md")
+    out_p.parent.mkdir(parents=True, exist_ok=True)
+    txt = render_clean_copy_md(pub_data)
+    out_p.write_text(txt, encoding="utf-8")
+    print(json.dumps({"ok": True, "publish_json": rel_path(pub_p), "out": rel_path(out_p), "chars": len(txt)}, ensure_ascii=False))
     return 0
 
 
@@ -763,6 +874,11 @@ def main() -> int:
     p_del = sub.add_parser("deliver", help="构建不可变按发布日期聚合交付快照 delivery-vN/YYYY-MM-DD/")
     p_del.add_argument("--batch-manifest", required=True, help="batch-manifest.json 路径")
     p_del.set_defaults(func=cmd_deliver)
+
+    p_rc = sub.add_parser("render-copy", help="由 publish.json 确定性生成零 Markdown 干扰符号的纯文本 copy.md / 文案与标签.md")
+    p_rc.add_argument("--publish-json", required=True, help="publish.json 路径")
+    p_rc.add_argument("--out", default="", help="输出路径（默认同目录 copy.md）")
+    p_rc.set_defaults(func=cmd_render_copy)
 
     p_cf = sub.add_parser("confirm-publish", help="回填实际发布日与 24h/72h 平台留存/转化指标")
     p_cf.add_argument("--batch-id", required=True)

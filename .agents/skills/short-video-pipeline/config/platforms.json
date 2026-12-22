@@ -45,12 +45,56 @@
     "max_speaker_scale_closeup": 1.04,
     "closeup_span_v_threshold": 0.38
   },
+  "cover_policy": {
+    "mode": "portrait_cutout_composite",
+    "portrait_model": "node_modules/openfilm/models/vision/portrait.onnx",
+    "optional_studio_portraits_dir": "assets/portraits",
+    "backdrop_tone": "dark_high_contrast_studio",
+    "require_distinct_cover_title_per_platform": true,
+    "require_distinct_cover_visual_per_platform": true,
+    "max_cross_platform_cover_title_similarity": 0.65,
+    "min_cross_platform_cover_dhash_distance": 7,
+    "title_tone": "extreme_shock_clickbait_compliant",
+    "note": "Each video outputs 4 cutout-composite studio covers: Douyin 3:4 (1080x1440) + Douyin 4:3 (1440x1080) sharing Douyin's shock headline with separate vertical/horizontal layouts, Xiaohongshu 3:4 (1242x1660) with distinct headline & note layout, and Shipinhao 3:4 (1080x1440) with distinct boss-warning headline & darkroom serif layout."
+  },
+  "copy_policy": {
+    "delivery_filename": "文案与标签.md",
+    "plain_text_copy_md": true,
+    "ban_markdown_in_copy_md": true,
+    "ban_emojis_in_copy": true,
+    "allowed_cn_punctuation_hint": "，。？！、：",
+    "banned_copy_symbols": [
+      "「", "」", "『", "』", "【", "】", "《", "》",
+      "——", "—", "–", "·", "•", "｜", "|", "/", "\\",
+      "★", "☆", "▶", "►", "■", "◆", "●", "※", "→", "←", "↓", "↑"
+    ],
+    "shipinhao_short_title_clickbait_required": true,
+    "title_tone": "extreme_shock_clickbait_compliant"
+  },
   "platforms": {
     "douyin": {
       "cover_width": 1080,
-      "cover_height": 1920,
-      "cover_aspect": "9:16",
-      "cover_suffix": "-douyin.png",
+      "cover_height": 1440,
+      "cover_aspect": "3:4",
+      "cover_suffix": "-douyin-3x4.png",
+      "covers": [
+        {
+          "variant": "3x4",
+          "width": 1080,
+          "height": 1440,
+          "aspect": "3:4",
+          "suffix": "-douyin-3x4.png",
+          "delivery_cn": "抖音封面-3x4.png"
+        },
+        {
+          "variant": "4x3",
+          "width": 1440,
+          "height": 1080,
+          "aspect": "4:3",
+          "suffix": "-douyin-4x3.png",
+          "delivery_cn": "抖音封面-4x3.png"
+        }
+      ],
       "title_max_chars": 30,
       "title_front_search_window": [10, 15],
       "desc_recommended_chars": [30, 65],
@@ -69,6 +113,16 @@
       "cover_height": 1660,
       "cover_aspect": "3:4",
       "cover_suffix": "-xhs.png",
+      "covers": [
+        {
+          "variant": "3x4",
+          "width": 1242,
+          "height": 1660,
+          "aspect": "3:4",
+          "suffix": "-xhs.png",
+          "delivery_cn": "小红书封面.png"
+        }
+      ],
       "title_max_chars": 20,
       "title_recommended_max_chars": 18,
       "title_front_search_window": [13, 16],
@@ -87,6 +141,16 @@
       "cover_height": 1440,
       "cover_aspect": "3:4",
       "cover_suffix": "-shipinhao.png",
+      "covers": [
+        {
+          "variant": "3x4",
+          "width": 1080,
+          "height": 1440,
+          "aspect": "3:4",
+          "suffix": "-shipinhao.png",
+          "delivery_cn": "视频号封面.png"
+        }
+      ],
       "title_min_chars": 6,
       "title_max_chars": 16,
       "title_no_spaces_strict": true,

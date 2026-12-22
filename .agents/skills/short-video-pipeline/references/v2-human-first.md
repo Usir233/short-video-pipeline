@@ -27,11 +27,32 @@
 
 ---
 
-## 2. 全出血口语化三平台封面（去顶栏色块、去公司 IP 红头）
+## 2. 四张平台差异化人像抠图封面 + 极致标题党（去公司 IP 红头）
 
-- 尺寸继续硬锁定：**抖音 `1080×1920`**、**小红书 `1242×1660`**、**视频号 `1080×1440`**。
-- 统一使用 `assets/engines/<engine_id>/cover.html` + `assets/engines/engine-core.js`：彻底去除顶部 1/3 纯色切头条与公司 IP 红头微标；**当原帧为横屏（`aspect > 1.25`，如 `16:9`）时，`SVPEngine.applyFullBleedPortrait()` 自动执行零裁剪等比缩放（`object-fit: contain`，抖音 `1080×608 @ top 440`、小红书 `1242×699 @ top 235`、视频号 `1080×608 @ top 185`），叠放于 `#bg-blur` + `#scrim` 之上、标题自动落于画框下方安全区，避免人脸裁成大头特写（封面脸宽硬上限 `≤ 30.0%`）**；原生竖屏原帧保持 100% 满屏全出血。全平台统一避让 **Face No-Fly Zone（眼眉至下巴外扩 15%）** 与 **抖音 3:4 主页网格裁剪线（`y=240..1660`）**，并校验局部对比度 `≥ 4.5:1`、封面文字占比 `≤ 28%`。
-- 封面标题全部用 **6–12 字大白话痛点/反差直球**，剔除书面管理公文词（见 `config/compliance-lexicon.json`）。
+- **每支视频固定交付 4 张封面**（彻底替代原抖音单张 `9:16` 截帧封面）：
+  - **抖音竖版 `3:4`**：`1080×1440`（`*-douyin-3x4.png` → 交付 `*-抖音封面-3x4.png`），上巨字爆点 + 下抠像。
+  - **抖音横版 `4:3`**：`1440×1080`（`*-douyin-4x3.png` → 交付 `*-抖音封面-4x3.png`），左大字右抠像黄金横构图（与抖音 `3:4` 共用一套抖音标题党文案，各自独立横/竖构图）。
+  - **小红书竖版 `3:4`**：`1242×1660`（`*-xhs.png` → 交付 `*-小红书封面.png`），独立小红书爆款标题党文案 + 警示色块标签 + 高亮划词撞色巨字 + 独立表情抠像。
+  - **视频号竖版 `3:4`**：`1080×1440`（`*-shipinhao.png` → 交付 `*-视频号封面.png`），独立老板警示标题党文案 + 深暗电影聚光暗房底 + 金白粗衬线震撼大字 + 第三张独立表情抠像。
+- **全平台统一本地 GPU 人像抠图合成（`scripts/cutout_portrait.py` + `assets/engines/cover-cutout.js`）**：
+  - 自动从每条视频原片精选 `3–4` 张正脸/有手势好帧，调用本地 `node_modules/openfilm/models/vision/portrait.onnx`（MODNet GPU 推理）抠出透明半身 PNG 并自动做边缘去灰边净化（若用户在 `assets/portraits/` 放入棚拍高清人像照，传入 `--prefer-studio-portraits` 时优先调用）；
+  - 全部采用**深色高反差影棚底图**（保住细框眼镜与发丝干净度，并隐约透出 `G0–G4` 五账号主题色），彻底去除公司 IP 红头微标；严格满足 **Face No-Fly Zone 零压脸**、**封面脸宽 `≤ 30.0%`**、**封面文字面积 `≤ 28%`** 与 **局部对比度 `≥ 4.5:1`**。
+- **跨平台标题党差异化与合规边界**：
+  - 抖音、小红书、视频号三平台的封面标题必须**各自独立、互不雷同**（`qc_v2.py` 硬拦截任意两平台 `cover_title` 相似度 `≥ 0.65` 或封面视觉 `dHash` 距离 `< 7`）；
+  - 语气锚定**极致震惊 / 情绪拉满型标题党**（强悬念、强冲突、抓包翻车、老板警示，如「99%跨境老板都被周报骗惨了」「员工说做完了 一查当场露馅」「看完这份账单老板当场傻眼」），同时严格守住 `config/compliance-lexicon.json` Tier 1 封号红线（禁广告法绝对词「第一/最顶级/稳赚/100%有效」与站外导流）。
+
+---
+
+## 2.5 标题党短标题 + 零特殊符号纯文本直贴 `文案与标签.md`
+
+- **短标题同步具备标题党特征**：抖音标题、小红书标题以及**视频号 `6–16` 字无空格无标点短标题**一律告别说明书平铺口吻，必须带有情绪冲击、反常识反转或悬念结果（如 `看完这版周报老板连夜换人`、`周报全勾已完成一查直接翻车`、`运营催加预算一查钱全白烧`）。
+- **正文与置顶首评纯中文常用标点净化**：正文（`desc`）、标题（`title`）与置顶首评（`pinned_comment`）**仅保留中文常用标点 `，。？！、：` 与正常换行**（数字允许小数点/百分号/货币符），**硬禁用** `「」『』【】《》—— · • ｜ / \ ★ ☆` 与一切 Emoji（`qc_v2.py` 自动硬拦截）。
+- **交付文件保留 `文案与标签.md` 文件名，内部彻底纯文本化**：运行
+  ```bash
+  python3 .agents/skills/short-video-pipeline/scripts/batch_allocator.py render-copy \
+    --publish-json <job>/publish/publish.json --out <job>/publish/copy.md
+  ```
+  自动生成**零 `>`、零 `**`、零 `` ` ``、零 `- ` 列表符**的顶格纯文本直贴排版（每个平台的标题、正文、整行 `#话题`、置顶首评直接拖选复制即粘，且 `qc_v2.py` 自动拦截任何残留 Markdown 符号）。
 
 ---
 
@@ -70,6 +91,6 @@
 ## 5. 双轨客观安全气囊质检（`--qc-profile v2_human_first`）
 
 - 渲染前预检：`qc_video.py preflight-film --film-dir <film> --qc-profile v2_human_first`（自动识别横屏源片，硬拦截 `object-fit: cover` 裁切、非等比排布框与推镜缩放动画，同时校验 `0.00s` 真人、纯 `frame(t)` 确定性与 Playwright DOM UI 安全区）
-- 成片验收：`qc_video.py audit-render --video <mp4> --film-dir <film> --publish-json <publish.json> --qc-profile v2_human_first`（输出 `safezone-first2s.png`、`qc-report.json`、`production-telemetry.json`，硬校验首 2 秒脸宽 `14.0%–30.0%` 与封面脸宽 `≤ 30.0%`，显式暴露 `skipped_gates` 禁止静默跳过）
+- 成片验收：`qc_video.py audit-render --video <mp4> --film-dir <film> --publish-json <publish.json> --qc-profile v2_human_first`（输出 `safezone-first2s.png`、`qc-report.json`、`production-telemetry.json`，硬校验首 2 秒脸宽 `14.0%–30.0%`、4 张人像抠图封面［抖音 `3:4`+`4:3`、小红书、视频号］精确尺寸与脸宽 `≤ 30.0%`、跨平台封面文案与视觉 `dHash` 互异、正文与 `copy.md` 零禁用特殊符号/Emoji/Markdown 干扰符，显式暴露 `skipped_gates` 禁止静默跳过）
 - 批次防撞：`qc_video.py audit-batch --batch-manifest <batch-manifest.json>`
 - 历史回滚：随时传入 `--qc-profile v1_legacy` 或检出标签 `backup/pre-v2-human-first` 切回旧版门禁。

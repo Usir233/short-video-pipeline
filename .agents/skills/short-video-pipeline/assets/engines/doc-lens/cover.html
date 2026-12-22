@@ -3,112 +3,26 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>doc-lens · Full-Bleed Obsidian Ribbon Cover</title>
-<style>
-  * { box-sizing: border-box; }
-  html, body {
-    margin: 0; padding: 0; width: 100vw; height: 100vh;
-    overflow: hidden; background: #0C1016;
-    font-family: "Noto Sans SC", "PingFang SC", sans-serif;
-  }
-  #bg-blur {
-    position: absolute; inset: -32px; width: calc(100% + 64px); height: calc(100% + 64px);
-    object-fit: cover; object-position: 50% 28%;
-    filter: blur(34px) brightness(0.46) saturate(0.90);
-    display: none;
-  }
-  #photo {
-    position: absolute; inset: 0; width: 100%; height: 100%;
-    object-fit: cover; object-position: 50% 28%;
-    filter: contrast(1.05) saturate(0.95);
-  }
-  #scrim {
-    position: absolute; inset: 0; pointer-events: none;
-    background: linear-gradient(to bottom, rgba(8,12,18,0.18) 0%, rgba(8,12,18,0) 40%, rgba(8,12,18,0.78) 100%);
-  }
-  /* Clean editorial obsidian ribbon inspired by real B2B viral interviews: zero top-third solid slab, zero IP header */
-  #ribbon {
-    position: absolute; left: 0; width: 100%;
-    padding: 20px 52px 24px 52px;
-    background: rgba(8, 11, 16, 0.90);
-    border-top: 3px solid #F5B82E;
-  }
-  .qualifier {
-    font-size: 30px; font-weight: 700; color: #F5B82E;
-    letter-spacing: 1px; margin-bottom: 8px;
-  }
-  .line1 {
-    font-size: 92px; font-weight: 900; line-height: 1.12;
-    color: #DCE8F7; letter-spacing: -1px;
-  }
-  .line2 {
-    font-size: 92px; font-weight: 900; line-height: 1.14;
-    color: #FFFFFF; letter-spacing: -1px; margin-top: 4px;
-  }
-</style>
+<title>doc-lens · 4-Variant Portrait Cutout Studio Cover</title>
 </head>
 <body>
-<img id="bg-blur" alt="">
-<img id="photo" alt="portrait">
-<div id="scrim"></div>
-<div id="ribbon" data-qc-cover-title="true">
-  <div class="qualifier" id="qualifier"></div>
-  <div class="line1" id="line1"></div>
-  <div class="line2" id="line2"></div>
-</div>
 <script src="../engine-core.js"></script>
+<script src="../cover-cutout.js"></script>
 <script>
 (function () {
   const cfg = SVPEngine.readConfig({
-    image: "",
-    objectPosition: "50% 28%",
-    cropMode: "auto",
-    qualifier: "",
-    line1: "AI部门到底",
-    line2: "背不背销售业绩",
-    crownTopPx: null,
-    chinBottomPx: null,
-    forceZone: "lower"
+    engineId: 'doc-lens',
+    platformVariant: 'douyin_3x4',
+    cutoutImage: '',
+    kicker: '老板必看真相',
+    line1: '99%老板都被周报骗惨了',
+    line2: '看完这页当场傻眼',
+    highlightWord: ''
   });
-  const W = window.innerWidth || 1080;
-  const H = window.innerHeight || 1920;
-  const bgEl = document.getElementById('bg-blur');
-  const photo = document.getElementById('photo');
-  const ribbon = document.getElementById('ribbon');
-
-  const scale = W / 1080;
-  const qEl = document.getElementById('qualifier');
-  const l1 = document.getElementById('line1');
-  const l2 = document.getElementById('line2');
-  qEl.textContent = cfg.qualifier || '';
-  qEl.style.display = cfg.qualifier ? 'block' : 'none';
-  qEl.style.fontSize = Math.round(28 * scale) + 'px';
-
-  const maxChars = Math.max((cfg.line1 || '').length, (cfg.line2 || '').length, 4);
-  const basePx = Math.min(Math.round(92 * scale), Math.floor((W - 116) / (maxChars * 1.04)));
-  l1.style.fontSize = basePx + 'px';
-  l2.style.fontSize = basePx + 'px';
-  l1.textContent = cfg.line1 || '';
-  l2.textContent = cfg.line2 || '';
-
-  function placeBand(estChin) {
-    const band = SVPEngine.resolveCoverBand({
-      width: W, height: H,
-      boxHeightPx: ribbon.offsetHeight || 260,
-      crownTopPx: cfg.crownTopPx,
-      chinBottomPx: typeof cfg.chinBottomPx === 'number' ? cfg.chinBottomPx : estChin,
-      forceZone: cfg.forceZone
-    });
-    ribbon.style.top = band.topPx + 'px';
-  }
-  placeBand(null);
-
-  const readyP = SVPEngine.applyFullBleedPortrait(bgEl, photo, {
-    image: cfg.image, objectPosition: cfg.objectPosition, cropMode: cfg.cropMode, width: W, height: H
-  }).then(function (res) {
-    placeBand(res.estimatedChinPx);
-  });
-  window.film = { ready: readyP, frame: function () {} };
+  window.film = {
+    ready: SVPCutoutCover.renderCutoutCover(cfg),
+    frame: function () {}
+  };
 })();
 </script>
 </body>
