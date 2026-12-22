@@ -34,9 +34,17 @@
   - **抖音横版 `4:3`**：`1440×1080`（`*-douyin-4x3.png` → 交付 `*-抖音封面-4x3.png`），左大字右抠像黄金横构图（与抖音 `3:4` 共用一套抖音标题党文案，各自独立横/竖构图）。
   - **小红书竖版 `3:4`**：`1242×1660`（`*-xhs.png` → 交付 `*-小红书封面.png`），独立小红书爆款标题党文案 + 警示色块标签 + 高亮划词撞色巨字 + 独立表情抠像。
   - **视频号竖版 `3:4`**：`1080×1440`（`*-shipinhao.png` → 交付 `*-视频号封面.png`），独立老板警示标题党文案 + 深暗电影聚光暗房底 + 金白粗衬线震撼大字 + 第三张独立表情抠像。
-- **全平台统一使用用户精修透明底人像库合成（`assets/portraits/` + `scripts/portrait_pool.py` + `assets/engines/cover-cutout.js`）**：
-  - **禁用从口播视频帧自动跑模型粗抠（`auto_video_frame_cutout_enabled: false`）**：因自动抠图对发丝与细框眼镜精度不够，所有封面人像统一由用户单独提供精修**透明底 RGBA 人像 PNG**（建议 `≥ 3` 张不同表情/手势）放入 `assets/portraits/`；
-  - 做封面前调用 `python3 .agents/skills/short-video-pipeline/scripts/portrait_pool.py pick --job-key <job_id> --out-dir <job>/materials/covers/portraits` 校验透明通道并按抖音 / 小红书 / 视频号轮换分配不同姿势（若 `assets/portraits/` 为空，脚本返回退出码 `4`，流水线必须暂停请用户投递人像抠图，绝不降级回自动粗抠）；
+- **全平台统一使用用户对话附带的精修透明底人像合成（`scripts/portrait_pool.py` + `assets/engines/cover-cutout.js`）**：
+  - **禁用从口播视频帧自动跑模型粗抠（`auto_video_frame_cutout_enabled: false`）**：因自动抠图对发丝与细框眼镜精度不够，所有封面人像统一由**用户在对话中直接附带精修透明底 RGBA 人像 PNG**（建议 `≥ 3` 张不同表情/手势；为防止聊天窗口压缩丢透明通道，也支持直接打包成 `.zip` 附在对话中）；无需用户提前手工搬运到本地目录。
+  - **两步导入与选图协议（文件一律留存工作区内）**：
+    1. **当次对话附带了人像图片 / `.zip` 时**：立刻调用
+       ```bash
+       python3 .agents/skills/short-video-pipeline/scripts/portrait_pool.py ingest \
+         --files <对话附件路径1> [<路径2> ...] \
+         --job-key <job_id> --out-dir <job>/materials/covers/portraits
+       ```
+       脚本自动校验 RGBA 透明通道（若检测到聊天传输丢了透明通道变为不透明图，立即返回退出码 `3` 并提示用户改发 `.zip` 或原文件，绝不硬贴方框）、将有效透明图拷贝入工作区缓存 `assets/portraits/`（批处理可省去 `--job-key` 先批量导入，再用 `--replace-pool` 替换旧批次）并直接用本次新图按抖音 / 小红书 / 视频号分配不同姿势输出到 `<job>/materials/covers/portraits`。
+    2. **当次对话未重新发图时**：调用 `python3 .agents/skills/short-video-pipeline/scripts/portrait_pool.py pick --job-key <job_id> --out-dir <job>/materials/covers/portraits` 复用工作区缓存 `assets/portraits/` 中已导入的人像并按批次轮换姿势；若缓存为空（退出码 `4`），流水线**必须暂停并请用户在对话中直接附带精修透明底人像 PNG（或 `.zip`）**，绝不私自降级回自动粗抠。
   - 全部采用**深色高反差影棚底图**（保住细框眼镜与发丝干净度，并隐约透出 `G0–G4` 五账号主题色），彻底去除公司 IP 红头微标；严格满足 **透明 RGBA 抠图通道校验**、**Face No-Fly Zone 零压脸**、**封面脸宽 `≤ 30.0%`**、**封面文字面积 `≤ 28%`** 与 **局部对比度 `≥ 4.5:1`**。
 - **跨平台标题党差异化与合规边界**：
   - 抖音、小红书、视频号三平台的封面标题必须**各自独立、互不雷同**（`qc_v2.py` 硬拦截任意两平台 `cover_title` 相似度 `≥ 0.65` 或封面视觉 `dHash` 距离 `< 7`）；
